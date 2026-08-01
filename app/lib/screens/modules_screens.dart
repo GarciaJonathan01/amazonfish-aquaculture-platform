@@ -4,6 +4,10 @@ import 'package:http/http.dart' as http;
 import 'dart:convert';
 import '../services/auth_service.dart';
 import 'components/app_dialog.dart';
+import 'package:image_picker/image_picker.dart';
+import '../services/product_mutation_service.dart';
+import '../widgets/product_image_preview.dart';
+import '../widgets/product_inventory_card.dart';
 
 /// Base URL for API requests
 const String _baseUrl = String.fromEnvironment(
@@ -520,6 +524,8 @@ class _InventarioModuleState extends State<InventarioModule> {
   bool _isLoading = false;
   bool _canManage = false;
 
+  static const List<String> _allowedExtensions = ['jpg', 'jpeg', 'png', 'webp'];
+
   @override
   void initState() {
     super.initState();
@@ -542,12 +548,62 @@ class _InventarioModuleState extends State<InventarioModule> {
       final headers = await _getHeaders();
       final res = await http.get(Uri.parse('$_baseUrl/api/v1/productos/'), headers: headers);
       if (res.statusCode == 200) {
-        setState(() => _productos = jsonDecode(res.body));
+        if (mounted) setState(() => _productos = jsonDecode(res.body));
       }
-    } catch (e) {
-      // ignore
+    } catch (_) {
+      // Network error loading products
     } finally {
       if (mounted) setState(() => _isLoading = false);
+    }
+  }
+
+  /// Picks an image from gallery, validates size and extension.
+  /// Returns the selected [XFile] or null if cancelled/invalid.
+  /// [dialogContext] must be the context of the currently mounted dialog.
+  Future<XFile?> _pickAndValidateImage(BuildContext dialogContext) async {
+    try {
+      final picker = ImagePicker();
+      final XFile? image = await picker.pickImage(source: ImageSource.gallery);
+      if (image == null) return null; // User cancelled
+
+      if (!dialogContext.mounted) return null;
+
+      // Validate extension
+      final name = image.name.toLowerCase();
+      final dotIndex = name.lastIndexOf('.');
+      final ext = dotIndex >= 0 ? name.substring(dotIndex + 1) : '';
+      if (!_allowedExtensions.contains(ext)) {
+        if (dialogContext.mounted) {
+          AppDialog.show(dialogContext,
+              title: 'Formato no permitido',
+              message: 'Solo se permiten imágenes JPG, PNG o WebP.',
+              type: DialogType.error);
+        }
+        return null;
+      }
+
+      // Validate size
+      final int bytes = await image.length();
+      if (!dialogContext.mounted) return null;
+      if (bytes > 5 * 1024 * 1024) {
+        if (dialogContext.mounted) {
+          AppDialog.show(dialogContext,
+              title: 'Archivo muy grande',
+              message: 'La imagen excede los 5 MB permitidos.',
+              type: DialogType.error);
+        }
+        return null;
+      }
+
+      return image;
+    } catch (_) {
+      if (dialogContext.mounted) {
+        AppDialog.show(dialogContext,
+            title: 'Error',
+            message: 'No se pudo acceder a la galería.',
+            type: DialogType.error);
+      }
+      return null;
     }
   }
 
@@ -578,123 +634,172 @@ class _InventarioModuleState extends State<InventarioModule> {
     final modeloCtrl = TextEditingController();
     final garantiaCtrl = TextEditingController();
 
+    XFile? selectedImage;
+    bool isSaving = false;
+
+    final screenContext = context;
+
     showDialog(
-      context: context,
-      builder: (ctx) {
-        final isDark = Theme.of(ctx).brightness == Brightness.dark;
-        return AlertDialog(
-          title: Text('Añadir Producto', style: GoogleFonts.inter(fontWeight: FontWeight.bold)),
-          backgroundColor: isDark ? const Color(0xFF1E293B) : Colors.white,
-          content: StatefulBuilder(
-            builder: (context, setDialogState) {
-              return SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    DropdownButtonFormField<String>(
-                      value: selectedTipo,
-                      decoration: const InputDecoration(labelText: 'Tipo de Producto'),
-                      items: const [
-                        DropdownMenuItem(value: 'balanceado', child: Text('Balanceado')),
-                        DropdownMenuItem(value: 'insumo', child: Text('Insumo Acuícola')),
-                        DropdownMenuItem(value: 'medicamento', child: Text('Medicamento')),
-                        DropdownMenuItem(value: 'equipo', child: Text('Equipo')),
-                      ],
-                      onChanged: (val) => setDialogState(() => selectedTipo = val ?? 'balanceado'),
-                    ),
-                    TextField(controller: nameCtrl, decoration: const InputDecoration(labelText: 'Nombre')),
-                    TextField(controller: descCtrl, decoration: const InputDecoration(labelText: 'Descripción')),
-                    TextField(controller: priceCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Precio Unitario')),
-                    TextField(controller: stockCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Stock Inicial')),
-                    TextField(controller: minStockCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Stock Mínimo')),
-                    TextField(controller: unitCtrl, decoration: const InputDecoration(labelText: 'Unidad de Medida')),
+      context: screenContext,
+      barrierDismissible: false,
+      builder: (_) {
+        return StatefulBuilder(
+          builder: (dialogContext, setDialogState) {
+            final isDark = Theme.of(dialogContext).brightness == Brightness.dark;
+            return PopScope(
+              canPop: !isSaving,
+              child: AlertDialog(
+                title: Text('Añadir Producto', style: GoogleFonts.inter(fontWeight: FontWeight.bold)),
+                backgroundColor: isDark ? const Color(0xFF1E293B) : Colors.white,
+                content: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const SizedBox(height: 8),
+                      const Text('Imagen del producto (opcional)', style: TextStyle(fontWeight: FontWeight.bold)),
+                      const SizedBox(height: 8),
+                      ProductImagePreview(
+                        localImage: selectedImage,
+                        width: 120,
+                        height: 120,
+                      ),
+                      const SizedBox(height: 8),
+                      OutlinedButton.icon(
+                        icon: const Icon(Icons.image),
+                        label: const Text('Seleccionar imagen'),
+                        onPressed: isSaving ? null : () async {
+                          final image = await _pickAndValidateImage(dialogContext);
+                          if (image != null && dialogContext.mounted) {
+                            setDialogState(() => selectedImage = image);
+                          }
+                        },
+                      ),
+                      const SizedBox(height: 16),
+                      DropdownButtonFormField<String>(
+                        value: selectedTipo,
+                        decoration: const InputDecoration(labelText: 'Tipo de Producto'),
+                        items: const [
+                          DropdownMenuItem(value: 'balanceado', child: Text('Balanceado')),
+                          DropdownMenuItem(value: 'insumo', child: Text('Insumo Acuícola')),
+                          DropdownMenuItem(value: 'medicamento', child: Text('Medicamento')),
+                          DropdownMenuItem(value: 'equipo', child: Text('Equipo')),
+                        ],
+                        onChanged: isSaving ? null : (val) => setDialogState(() => selectedTipo = val ?? 'balanceado'),
+                      ),
+                      TextField(controller: nameCtrl, decoration: const InputDecoration(labelText: 'Nombre'), enabled: !isSaving),
+                      TextField(controller: descCtrl, decoration: const InputDecoration(labelText: 'Descripción'), enabled: !isSaving),
+                      TextField(controller: priceCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Precio Unitario'), enabled: !isSaving),
+                      TextField(controller: stockCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Stock Inicial'), enabled: !isSaving),
+                      TextField(controller: minStockCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Stock Mínimo'), enabled: !isSaving),
+                      TextField(controller: unitCtrl, decoration: const InputDecoration(labelText: 'Unidad de Medida'), enabled: !isSaving),
 
-                    // Campos dinámicos según el Factory
-                    if (selectedTipo == 'balanceado') ...[
-                      TextField(controller: especieCtrl, decoration: const InputDecoration(labelText: 'Especie (tilapia/camarón)')),
-                      TextField(controller: etapaCtrl, decoration: const InputDecoration(labelText: 'Etapa de Vida (iniciación/engorde)')),
-                    ] else if (selectedTipo == 'insumo') ...[
-                      TextField(controller: insumoCtrl, decoration: const InputDecoration(labelText: 'Tipo de Insumo')),
-                      TextField(controller: aplicacionCtrl, decoration: const InputDecoration(labelText: 'Aplicación')),
-                    ] else if (selectedTipo == 'medicamento') ...[
-                      TextField(controller: principioCtrl, decoration: const InputDecoration(labelText: 'Principio Activo')),
-                      TextField(controller: dosisCtrl, decoration: const InputDecoration(labelText: 'Dosis Recomendada')),
-                      TextField(controller: registroCtrl, decoration: const InputDecoration(labelText: 'Registro Sanitario')),
-                    ] else if (selectedTipo == 'equipo') ...[
-                      TextField(controller: marcaCtrl, decoration: const InputDecoration(labelText: 'Marca')),
-                      TextField(controller: modeloCtrl, decoration: const InputDecoration(labelText: 'Modelo')),
-                      TextField(controller: garantiaCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Meses de Garantía')),
-                    ]
-                  ],
+                      // Campos dinámicos según el Factory
+                      if (selectedTipo == 'balanceado') ...[
+                        TextField(controller: especieCtrl, decoration: const InputDecoration(labelText: 'Especie (tilapia/camarón)'), enabled: !isSaving),
+                        TextField(controller: etapaCtrl, decoration: const InputDecoration(labelText: 'Etapa de Vida (iniciación/engorde)'), enabled: !isSaving),
+                      ] else if (selectedTipo == 'insumo') ...[
+                        TextField(controller: insumoCtrl, decoration: const InputDecoration(labelText: 'Tipo de Insumo'), enabled: !isSaving),
+                        TextField(controller: aplicacionCtrl, decoration: const InputDecoration(labelText: 'Aplicación'), enabled: !isSaving),
+                      ] else if (selectedTipo == 'medicamento') ...[
+                        TextField(controller: principioCtrl, decoration: const InputDecoration(labelText: 'Principio Activo'), enabled: !isSaving),
+                        TextField(controller: dosisCtrl, decoration: const InputDecoration(labelText: 'Dosis Recomendada'), enabled: !isSaving),
+                        TextField(controller: registroCtrl, decoration: const InputDecoration(labelText: 'Registro Sanitario'), enabled: !isSaving),
+                      ] else if (selectedTipo == 'equipo') ...[
+                        TextField(controller: marcaCtrl, decoration: const InputDecoration(labelText: 'Marca'), enabled: !isSaving),
+                        TextField(controller: modeloCtrl, decoration: const InputDecoration(labelText: 'Modelo'), enabled: !isSaving),
+                        TextField(controller: garantiaCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Meses de Garantía'), enabled: !isSaving),
+                      ]
+                    ],
+                  ),
                 ),
-              );
-            },
-          ),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancelar')),
-            ElevatedButton(
-              onPressed: () async {
-                if (nameCtrl.text.isEmpty || priceCtrl.text.isEmpty || stockCtrl.text.isEmpty) {
-                  AppDialog.show(context, title: 'Campos vacíos', message: 'Por favor complete los campos obligatorios', type: DialogType.error);
-                  return;
-                }
-                Navigator.pop(ctx);
-                setState(() => _isLoading = true);
-                try {
-                  final headers = await _getHeaders();
+                actions: [
+                  TextButton(
+                    onPressed: isSaving ? null : () => Navigator.pop(dialogContext),
+                    child: const Text('Cancelar'),
+                  ),
+                  ElevatedButton(
+                    onPressed: isSaving ? null : () async {
+                      if (nameCtrl.text.isEmpty || priceCtrl.text.isEmpty || stockCtrl.text.isEmpty) {
+                        if (dialogContext.mounted) {
+                          AppDialog.show(dialogContext, title: 'Campos vacíos', message: 'Por favor complete los campos obligatorios.', type: DialogType.error);
+                        }
+                        return;
+                      }
 
-                  final body = {
-                    'nombre': nameCtrl.text.trim(),
-                    'descripcion': descCtrl.text.trim(),
-                    'precio_unitario': double.parse(priceCtrl.text),
-                    'stock_actual': double.parse(stockCtrl.text),
-                    'stock_minimo': double.parse(minStockCtrl.text.isEmpty ? '0' : minStockCtrl.text),
-                    'unidad_medida': unitCtrl.text.trim(),
-                    'tipo_producto': selectedTipo,
-                    
-                    // Específicos
-                    if (selectedTipo == 'balanceado') ...{
-                      'tipo_especie': especieCtrl.text.trim(),
-                      'etapa_vida': etapaCtrl.text.trim(),
-                    },
-                    if (selectedTipo == 'insumo') ...{
-                      'tipo_insumo': insumoCtrl.text.trim(),
-                      'aplicacion': aplicacionCtrl.text.trim(),
-                    },
-                    if (selectedTipo == 'medicamento') ...{
-                      'principio_activo': principioCtrl.text.trim(),
-                      'dosis_recomendada': dosisCtrl.text.trim(),
-                      'registro_sanitario': registroCtrl.text.trim(),
-                    },
-                    if (selectedTipo == 'equipo') ...{
-                      'marca': marcaCtrl.text.trim(),
-                      'modelo': modeloCtrl.text.trim(),
-                      'garantia_meses': int.parse(garantiaCtrl.text.isEmpty ? '0' : garantiaCtrl.text),
-                    },
-                  };
+                      setDialogState(() => isSaving = true);
 
-                  final res = await http.post(
-                    Uri.parse('$_baseUrl/api/v1/productos/$selectedTipo'),
-                    headers: headers,
-                    body: jsonEncode(body),
-                  );
+                      final body = <String, dynamic>{
+                        'nombre': nameCtrl.text.trim(),
+                        'descripcion': descCtrl.text.trim(),
+                        'precio_unitario': double.tryParse(priceCtrl.text) ?? 0,
+                        'stock_actual': double.tryParse(stockCtrl.text) ?? 0,
+                        'stock_minimo': double.tryParse(minStockCtrl.text.isEmpty ? '0' : minStockCtrl.text) ?? 0,
+                        'unidad_medida': unitCtrl.text.trim(),
+                        'tipo_producto': selectedTipo,
+                        if (selectedTipo == 'balanceado') ...{
+                          'tipo_especie': especieCtrl.text.trim(),
+                          'etapa_vida': etapaCtrl.text.trim(),
+                        },
+                        if (selectedTipo == 'insumo') ...{
+                          'tipo_insumo': insumoCtrl.text.trim(),
+                          'aplicacion': aplicacionCtrl.text.trim(),
+                        },
+                        if (selectedTipo == 'medicamento') ...{
+                          'principio_activo': principioCtrl.text.trim(),
+                          'dosis_recomendada': dosisCtrl.text.trim(),
+                          'registro_sanitario': registroCtrl.text.trim(),
+                        },
+                        if (selectedTipo == 'equipo') ...{
+                          'marca': marcaCtrl.text.trim(),
+                          'modelo': modeloCtrl.text.trim(),
+                          'garantia_meses': int.tryParse(garantiaCtrl.text.isEmpty ? '0' : garantiaCtrl.text) ?? 0,
+                        },
+                      };
 
-                  if (res.statusCode == 201) {
-                    AppDialog.show(context, title: 'Éxito', message: 'Producto creado correctamente', type: DialogType.success);
-                    _cargarProductos();
-                  } else {
-                    final err = jsonDecode(res.body)['detail'];
-                    AppDialog.show(context, title: 'Error', message: err ?? 'No se pudo crear', type: DialogType.error);
-                  }
-                } catch (e) {
-                  // ignore
-                } finally {
-                  setState(() => _isLoading = false);
-                }
-              },
-              child: const Text('Guardar'),
-            ),
-          ],
+                      try {
+                        final service = ProductMutationService();
+                        final result = await service.createProduct(
+                          tipoProducto: selectedTipo,
+                          payload: body,
+                          image: selectedImage,
+                        );
+                        service.dispose();
+
+                        if (!dialogContext.mounted) return;
+                        Navigator.pop(dialogContext);
+
+                        if (mounted) {
+                          final isSuccess = result.outcome == MutationOutcome.success ||
+                              result.outcome == MutationOutcome.successWithImage;
+                          AppDialog.show(screenContext,
+                              title: isSuccess ? 'Éxito' : 'Aviso',
+                              message: result.message,
+                              type: isSuccess ? DialogType.success : DialogType.info);
+                          _cargarProductos();
+                        }
+                      } on ProductMutationException catch (e) {
+                        if (dialogContext.mounted) {
+                          setDialogState(() => isSaving = false);
+                          AppDialog.show(dialogContext, title: 'Error', message: e.message, type: DialogType.error);
+                        }
+                      } catch (_) {
+                        if (dialogContext.mounted) {
+                          setDialogState(() => isSaving = false);
+                          AppDialog.show(dialogContext,
+                              title: 'Error',
+                              message: 'No fue posible crear el producto. Revise los datos e inténtelo nuevamente.',
+                              type: DialogType.error);
+                        }
+                      }
+                    },
+                    child: isSaving
+                        ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                        : const Text('Guardar'),
+                  ),
+                ],
+              ),
+            );
+          },
         );
       },
     );
@@ -709,79 +814,134 @@ class _InventarioModuleState extends State<InventarioModule> {
     final unitCtrl = TextEditingController(text: p['unidad_medida']);
     bool active = p['estado'] ?? true;
 
+    XFile? selectedImage;
+    bool isSaving = false;
+    final String? currentImageUrl = p['imagen_url'] is String ? p['imagen_url'] as String : null;
+    final String productId = p['id_producto'].toString();
+
+    final screenContext = context;
+
     showDialog(
-      context: context,
-      builder: (ctx) {
-        final isDark = Theme.of(ctx).brightness == Brightness.dark;
-        return AlertDialog(
-          title: Text('Editar Producto', style: GoogleFonts.inter(fontWeight: FontWeight.bold)),
-          backgroundColor: isDark ? const Color(0xFF1E293B) : Colors.white,
-          content: StatefulBuilder(
-            builder: (context, setDialogState) {
-              return SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    TextField(controller: nameCtrl, decoration: const InputDecoration(labelText: 'Nombre')),
-                    TextField(controller: descCtrl, decoration: const InputDecoration(labelText: 'Descripción')),
-                    TextField(controller: priceCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Precio Unitario')),
-                    TextField(controller: stockCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Stock Actual')),
-                    TextField(controller: minStockCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Stock Mínimo')),
-                    TextField(controller: unitCtrl, decoration: const InputDecoration(labelText: 'Unidad de Medida')),
-                    CheckboxListTile(
-                      title: const Text('Activo'),
-                      value: active,
-                      onChanged: (val) => setDialogState(() => active = val ?? true),
-                    ),
-                  ],
+      context: screenContext,
+      barrierDismissible: false,
+      builder: (_) {
+        return StatefulBuilder(
+          builder: (dialogContext, setDialogState) {
+            final isDark = Theme.of(dialogContext).brightness == Brightness.dark;
+            return PopScope(
+              canPop: !isSaving,
+              child: AlertDialog(
+                title: Text('Editar Producto', style: GoogleFonts.inter(fontWeight: FontWeight.bold)),
+                backgroundColor: isDark ? const Color(0xFF1E293B) : Colors.white,
+                content: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const SizedBox(height: 8),
+                      const Text('Imagen del producto', style: TextStyle(fontWeight: FontWeight.bold)),
+                      const SizedBox(height: 8),
+                      ProductImagePreview(
+                        localImage: selectedImage,
+                        remoteUrl: currentImageUrl,
+                        width: 120,
+                        height: 120,
+                      ),
+                      const SizedBox(height: 8),
+                      OutlinedButton.icon(
+                        icon: const Icon(Icons.image),
+                        label: const Text('Cambiar imagen'),
+                        onPressed: isSaving ? null : () async {
+                          final image = await _pickAndValidateImage(dialogContext);
+                          if (image != null && dialogContext.mounted) {
+                            setDialogState(() => selectedImage = image);
+                          }
+                        },
+                      ),
+                      const SizedBox(height: 16),
+                      TextField(controller: nameCtrl, decoration: const InputDecoration(labelText: 'Nombre'), enabled: !isSaving),
+                      TextField(controller: descCtrl, decoration: const InputDecoration(labelText: 'Descripción'), enabled: !isSaving),
+                      TextField(controller: priceCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Precio Unitario'), enabled: !isSaving),
+                      TextField(controller: stockCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Stock Actual'), enabled: !isSaving),
+                      TextField(controller: minStockCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Stock Mínimo'), enabled: !isSaving),
+                      TextField(controller: unitCtrl, decoration: const InputDecoration(labelText: 'Unidad de Medida'), enabled: !isSaving),
+                      CheckboxListTile(
+                        title: const Text('Activo'),
+                        value: active,
+                        onChanged: isSaving ? null : (val) => setDialogState(() => active = val ?? true),
+                      ),
+                    ],
+                  ),
                 ),
-              );
-            },
-          ),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancelar')),
-            ElevatedButton(
-              onPressed: () async {
-                if (nameCtrl.text.isEmpty || priceCtrl.text.isEmpty || stockCtrl.text.isEmpty) {
-                  AppDialog.show(context, title: 'Campos vacíos', message: 'Por favor complete los campos obligatorios', type: DialogType.error);
-                  return;
-                }
-                Navigator.pop(ctx);
-                setState(() => _isLoading = true);
-                try {
-                  final headers = await _getHeaders();
-                  final body = {
-                    'nombre': nameCtrl.text.trim(),
-                    'descripcion': descCtrl.text.trim(),
-                    'precio_unitario': double.parse(priceCtrl.text),
-                    'stock_actual': double.parse(stockCtrl.text),
-                    'stock_minimo': double.parse(minStockCtrl.text.isEmpty ? '0' : minStockCtrl.text),
-                    'unidad_medida': unitCtrl.text.trim(),
-                    'estado': active,
-                  };
+                actions: [
+                  TextButton(
+                    onPressed: isSaving ? null : () => Navigator.pop(dialogContext),
+                    child: const Text('Cancelar'),
+                  ),
+                  ElevatedButton(
+                    onPressed: isSaving ? null : () async {
+                      if (nameCtrl.text.isEmpty || priceCtrl.text.isEmpty || stockCtrl.text.isEmpty) {
+                        if (dialogContext.mounted) {
+                          AppDialog.show(dialogContext, title: 'Campos vacíos', message: 'Por favor complete los campos obligatorios.', type: DialogType.error);
+                        }
+                        return;
+                      }
 
-                  final res = await http.put(
-                    Uri.parse('$_baseUrl/api/v1/productos/${p['id_producto']}'),
-                    headers: headers,
-                    body: jsonEncode(body),
-                  );
+                      setDialogState(() => isSaving = true);
 
-                  if (res.statusCode == 200) {
-                    AppDialog.show(context, title: 'Éxito', message: 'Producto actualizado correctamente', type: DialogType.success);
-                    _cargarProductos();
-                  } else {
-                    final err = jsonDecode(res.body)['detail'];
-                    AppDialog.show(context, title: 'Error', message: err ?? 'No se pudo actualizar', type: DialogType.error);
-                  }
-                } catch (e) {
-                  // ignore
-                } finally {
-                  setState(() => _isLoading = false);
-                }
-              },
-              child: const Text('Guardar'),
-            ),
-          ],
+                      final body = <String, dynamic>{
+                        'nombre': nameCtrl.text.trim(),
+                        'descripcion': descCtrl.text.trim(),
+                        'precio_unitario': double.tryParse(priceCtrl.text) ?? 0,
+                        'stock_actual': double.tryParse(stockCtrl.text) ?? 0,
+                        'stock_minimo': double.tryParse(minStockCtrl.text.isEmpty ? '0' : minStockCtrl.text) ?? 0,
+                        'unidad_medida': unitCtrl.text.trim(),
+                        'estado': active,
+                      };
+
+                      try {
+                        final service = ProductMutationService();
+                        final result = await service.updateProduct(
+                          productId: productId,
+                          payload: body,
+                          image: selectedImage,
+                        );
+                        service.dispose();
+
+                        if (!dialogContext.mounted) return;
+                        Navigator.pop(dialogContext);
+
+                        if (mounted) {
+                          final isSuccess = result.outcome == MutationOutcome.success ||
+                              result.outcome == MutationOutcome.successWithImage;
+                          AppDialog.show(screenContext,
+                              title: isSuccess ? 'Éxito' : 'Aviso',
+                              message: result.message,
+                              type: isSuccess ? DialogType.success : DialogType.info);
+                          _cargarProductos();
+                        }
+                      } on ProductMutationException catch (e) {
+                        if (dialogContext.mounted) {
+                          setDialogState(() => isSaving = false);
+                          AppDialog.show(dialogContext, title: 'Error', message: e.message, type: DialogType.error);
+                        }
+                      } catch (_) {
+                        if (dialogContext.mounted) {
+                          setDialogState(() => isSaving = false);
+                          AppDialog.show(dialogContext,
+                              title: 'Error',
+                              message: 'No fue posible actualizar el producto.',
+                              type: DialogType.error);
+                        }
+                      }
+                    },
+                    child: isSaving
+                        ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                        : const Text('Guardar'),
+                  ),
+                ],
+              ),
+            );
+          },
         );
       },
     );
@@ -789,7 +949,6 @@ class _InventarioModuleState extends State<InventarioModule> {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
     return Scaffold(
       backgroundColor: Colors.transparent,
       body: _isLoading
@@ -799,55 +958,10 @@ class _InventarioModuleState extends State<InventarioModule> {
               itemCount: _productos.length,
               itemBuilder: (_, i) {
                 final p = _productos[i];
-                final stock = double.parse(p['stock_actual'].toString());
-                final minStock = double.parse(p['stock_minimo'].toString());
-                final underStock = stock < minStock;
-
-                return Card(
-                  color: isDark ? Colors.white.withOpacity(0.04) : Colors.white,
-                  margin: const EdgeInsets.only(bottom: 12),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-                  child: ListTile(
-                    leading: CircleAvatar(
-                      backgroundColor: underStock ? Colors.red.withOpacity(0.15) : const Color(0xFF0284C7).withOpacity(0.15),
-                      child: Icon(
-                        underStock ? Icons.warning_amber_rounded : Icons.inventory_2_outlined,
-                        color: underStock ? Colors.red : const Color(0xFF0284C7),
-                      ),
-                    ),
-                    title: Text('${p['nombre']}', style: const TextStyle(fontWeight: FontWeight.bold)),
-                    subtitle: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text('Código: ${p['codigo_producto']}'),
-                        Text(
-                          'Stock: $stock ${p['unidad_medida']}',
-                          style: TextStyle(
-                            color: underStock ? Colors.red : (isDark ? Colors.white70 : Colors.black87),
-                            fontWeight: underStock ? FontWeight.bold : FontWeight.normal,
-                          ),
-                        ),
-                        if (underStock)
-                          const Text(
-                            '⚠️ ¡STOCK BAJO EL MÍNIMO!',
-                            style: TextStyle(color: Colors.red, fontSize: 11, fontWeight: FontWeight.bold),
-                          ),
-                      ],
-                    ),
-                    trailing: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text('\$${p['precio_unitario']}', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-                        if (_canManage) ...[
-                          const SizedBox(width: 8),
-                          IconButton(
-                            icon: const Icon(Icons.edit, color: Color(0xFF0284C7)),
-                            onPressed: () => _editarProductoDialog(p),
-                          ),
-                        ]
-                      ],
-                    ),
-                  ),
+                return ProductInventoryCard(
+                  product: p is Map<String, dynamic> ? p : <String, dynamic>{},
+                  canManage: _canManage,
+                  onEdit: () => _editarProductoDialog(p),
                 );
               },
             ),
@@ -861,6 +975,7 @@ class _InventarioModuleState extends State<InventarioModule> {
     );
   }
 }
+
 
 // ════════════════════════════════════════════════════════════════
 // 4. MÓDULO PROVEEDORES

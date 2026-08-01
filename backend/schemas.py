@@ -259,6 +259,7 @@ class ProductoResponse(ProductoBase):
     codigo_producto: str
     tipo_producto: str
     fecha_registro: datetime
+    imagen_url: Optional[str] = None
 
     model_config = {"from_attributes": True}
 
