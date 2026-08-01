@@ -201,6 +201,7 @@ class ProductoAcuicola(Base):
     id_proveedor = Column(
         String(36), ForeignKey("proveedores.id_proveedor"), nullable=True
     )
+    imagen_url = Column(Text, nullable=True)
     fecha_registro = Column(DateTime, default=datetime.utcnow)
 
     proveedor = relationship("Proveedor", back_populates="productos")
