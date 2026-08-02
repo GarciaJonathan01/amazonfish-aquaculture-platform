@@ -7,10 +7,12 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 from typing import List, Optional
 
+from decimal import Decimal
 from database import get_db
-from models import Pedido, DetallePedido, ProductoAcuicola, Usuario
+from models import Pedido, DetallePedido, ProductoAcuicola, Usuario, ConfiguracionDescuentoVolumen
 from schemas import PedidoCreate, PedidoResponse
 from security import get_current_user
+from services.descuento_volumen_service import calcular_descuento_volumen
 
 router = APIRouter()
 
@@ -38,13 +40,14 @@ def crear_pedido(
         id_usuario=id_usuario,
         estado="borrador",
         subtotal=0.0,
-        descuento=datos.descuento,
+        descuento=0.0,
         total=0.0,
     )
     db.add(nuevo_pedido)
     db.flush()
 
-    subtotal_acumulado = 0.0
+    subtotal_acumulado = Decimal("0.00")
+    cantidad_total_acumulada = Decimal("0.00")
 
     for item in datos.detalles:
         producto = db.query(ProductoAcuicola).filter(
@@ -61,20 +64,39 @@ def crear_pedido(
         if item.cantidad <= 0:
             raise HTTPException(status_code=400, detail="La cantidad debe ser mayor a cero.")
 
-        item_subtotal = float(producto.precio_unitario) * item.cantidad
-        subtotal_acumulado += item_subtotal
+        item_cantidad_dec = Decimal(str(item.cantidad))
+        item_precio_dec = Decimal(str(producto.precio_unitario))
+        item_subtotal_dec = item_cantidad_dec * item_precio_dec
+
+        subtotal_acumulado += item_subtotal_dec
 
         detalle = DetallePedido(
             id_pedido=nuevo_pedido.id_pedido,
             id_producto=item.id_producto,
-            cantidad=item.cantidad,
+            cantidad=float(item_cantidad_dec),
             precio_unitario=producto.precio_unitario,
-            subtotal=item_subtotal,
+            subtotal=float(item_subtotal_dec),
         )
         db.add(detalle)
+        cantidad_total_acumulada += item_cantidad_dec
 
-    nuevo_pedido.subtotal = subtotal_acumulado
-    nuevo_pedido.total = max(0.0, subtotal_acumulado - datos.descuento)
+    # Obtener configuración de descuento
+    config = db.query(ConfiguracionDescuentoVolumen).filter(ConfiguracionDescuentoVolumen.id_configuracion == 1).first()
+    if not config:
+        # Fallback de seguridad
+        config = ConfiguracionDescuentoVolumen(cantidad_umbral=30, porcentaje_descuento=5.0, activo=True)
+
+    resultado = calcular_descuento_volumen(
+        subtotal_acumulado,
+        cantidad_total_acumulada,
+        config
+    )
+
+    nuevo_pedido.subtotal = float(subtotal_acumulado)
+    nuevo_pedido.cantidad_total = float(resultado["cantidad_total"])
+    nuevo_pedido.porcentaje_descuento_aplicado = float(resultado["porcentaje_aplicado"])
+    nuevo_pedido.descuento = float(resultado["monto_descuento"])
+    nuevo_pedido.total = float(resultado["total"])
 
     db.commit()
     db.refresh(nuevo_pedido)
@@ -158,7 +180,9 @@ def actualizar_pedido(
     # Eliminar detalles viejos
     db.query(DetallePedido).filter(DetallePedido.id_pedido == id_pedido).delete()
 
-    subtotal_acumulado = 0.0
+    subtotal_acumulado = Decimal("0.00")
+    cantidad_total_acumulada = Decimal("0.00")
+
     for item in datos.detalles:
         producto = db.query(ProductoAcuicola).filter(
             ProductoAcuicola.id_producto == item.id_producto,
@@ -171,21 +195,38 @@ def actualizar_pedido(
                 detail=f"Producto con ID {item.id_producto} no encontrado o inactivo.",
             )
 
-        item_subtotal = float(producto.precio_unitario) * item.cantidad
-        subtotal_acumulado += item_subtotal
+        item_cantidad_dec = Decimal(str(item.cantidad))
+        item_precio_dec = Decimal(str(producto.precio_unitario))
+        item_subtotal_dec = item_cantidad_dec * item_precio_dec
+
+        subtotal_acumulado += item_subtotal_dec
 
         detalle = DetallePedido(
             id_pedido=pedido.id_pedido,
             id_producto=item.id_producto,
-            cantidad=item.cantidad,
+            cantidad=float(item_cantidad_dec),
             precio_unitario=producto.precio_unitario,
-            subtotal=item_subtotal,
+            subtotal=float(item_subtotal_dec),
         )
         db.add(detalle)
+        cantidad_total_acumulada += item_cantidad_dec
 
-    pedido.subtotal = subtotal_acumulado
-    pedido.descuento = datos.descuento
-    pedido.total = max(0.0, subtotal_acumulado - datos.descuento)
+    # Obtener configuración de descuento
+    config = db.query(ConfiguracionDescuentoVolumen).filter(ConfiguracionDescuentoVolumen.id_configuracion == 1).first()
+    if not config:
+        config = ConfiguracionDescuentoVolumen(cantidad_umbral=30, porcentaje_descuento=5.0, activo=True)
+
+    resultado = calcular_descuento_volumen(
+        subtotal_acumulado,
+        cantidad_total_acumulada,
+        config
+    )
+
+    pedido.subtotal = float(subtotal_acumulado)
+    pedido.cantidad_total = float(resultado["cantidad_total"])
+    pedido.porcentaje_descuento_aplicado = float(resultado["porcentaje_aplicado"])
+    pedido.descuento = float(resultado["monto_descuento"])
+    pedido.total = float(resultado["total"])
 
     db.commit()
     db.refresh(pedido)

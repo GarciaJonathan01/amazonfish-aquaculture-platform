@@ -6,11 +6,26 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from database import engine, Base
-from routers import auth, personas, usuarios, roles, proveedores, productos_acuicola, pedidos, ventas
+from routers import auth, personas, usuarios, roles, proveedores, productos_acuicola, pedidos, ventas, configuracion
 import version
 
 # Crea las tablas en la base de datos al iniciar (útil para SQLite en tests)
 Base.metadata.create_all(bind=engine)
+
+# Inicialización segura para tests/SQLite de la configuración singleton
+from sqlalchemy.orm import Session
+from models import ConfiguracionDescuentoVolumen
+with Session(engine) as session:
+    config = session.query(ConfiguracionDescuentoVolumen).filter_by(id_configuracion=1).first()
+    if not config:
+        config = ConfiguracionDescuentoVolumen(
+            id_configuracion=1,
+            cantidad_umbral=30,
+            porcentaje_descuento=5.00,
+            activo=True
+        )
+        session.add(config)
+        session.commit()
 
 app = FastAPI(
     title="🐟 AmazonFish API",
@@ -43,6 +58,7 @@ app.include_router(proveedores.router,       prefix="/api/v1/proveedores",tags=[
 app.include_router(productos_acuicola.router,prefix="/api/v1/productos",  tags=["🐠 Productos Acuícolas"])
 app.include_router(pedidos.router,            prefix="/api/v1/pedidos",    tags=["🛒 Pedidos"])
 app.include_router(ventas.router,             prefix="/api/v1/ventas",     tags=["💵 Ventas"])
+app.include_router(configuracion.router,      prefix="/api/v1/configuracion", tags=["⚙️ Configuración"])
 
 
 # ── Endpoints de salud ────────────────────────────────────────────
