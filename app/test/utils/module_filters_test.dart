@@ -158,15 +158,59 @@ void main() {
 
     group('Inventario', () {
       final List<dynamic> productos = [
-        {'nombre': 'Balanceado Inicial'},
-        {'nombre': 'Cámara'},
-        {'nombre': 'Medicina'},
+        {'nombre': 'Balanceado Inicial', 'tipo_producto': 'balanceado'},
+        {'nombre': 'Cámara', 'tipo_producto': 'equipo'},
+        {'nombre': 'Medicina', 'tipo_producto': 'medicamento'},
       ];
 
       test('Producto se encuentra por nombre con tilde', () {
         final res = filterProductos(productos, 'camara');
         expect(res.length, 1);
         expect(res.first['nombre'], 'Cámara');
+      });
+
+      test('Producto se filtra por tipo balanceado', () {
+        final res = filterProductos(productos, '', tipoProducto: 'balanceado');
+        expect(res.length, 1);
+        expect(res.first['nombre'], 'Balanceado Inicial');
+      });
+
+      test('Producto se filtra por tipo equipo', () {
+        final res = filterProductos(productos, '', tipoProducto: 'equipo');
+        expect(res.length, 1);
+        expect(res.first['nombre'], 'Cámara');
+      });
+
+      test('Producto se filtra por tipo medicamento', () {
+        final res = filterProductos(productos, '', tipoProducto: 'medicamento');
+        expect(res.length, 1);
+        expect(res.first['nombre'], 'Medicina');
+      });
+
+      test('Filtro por insumo no devuelve resultados si no hay', () {
+        final res = filterProductos(productos, '', tipoProducto: 'insumo');
+        expect(res.isEmpty, true);
+      });
+
+      test('"todos" devuelve todos los productos', () {
+        final res = filterProductos(productos, '', tipoProducto: 'todos');
+        expect(res.length, 3);
+      });
+
+      test('Combina nombre y tipo', () {
+        final res = filterProductos(productos, 'camara', tipoProducto: 'equipo');
+        expect(res.length, 1);
+        expect(res.first['nombre'], 'Cámara');
+
+        final resEmpty = filterProductos(productos, 'camara', tipoProducto: 'balanceado');
+        expect(resEmpty.isEmpty, true);
+      });
+
+      test('Tipo null o nombre null no genera excepcion', () {
+        final res = filterProductos([
+          {'nombre': null, 'tipo_producto': null}
+        ], '', tipoProducto: null);
+        expect(res.length, 1);
       });
     });
   });

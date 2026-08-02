@@ -106,13 +106,24 @@ List<dynamic> filterUsuarios(
   }).toList();
 }
 
-List<dynamic> filterProductos(List<dynamic>? productos, String searchText) {
+List<dynamic> filterProductos(List<dynamic>? productos, String searchText, {String? tipoProducto}) {
   if (productos == null) return [];
   final normSearch = normalizeText(searchText);
+  final isTipoFilterActive = tipoProducto != null && tipoProducto.trim().isNotEmpty && normalizeText(tipoProducto) != 'todos';
+  final lowerTipo = normalizeText(tipoProducto);
 
   return productos.where((p) {
     if (p is! Map) return false;
     final nombre = normalizeText(p['nombre']?.toString());
-    return normSearch.isEmpty || nombre.contains(normSearch);
+
+    bool matchesSearch = normSearch.isEmpty || nombre.contains(normSearch);
+    if (!matchesSearch) return false;
+
+    if (isTipoFilterActive) {
+      final tipo = normalizeText(p['tipo_producto']?.toString());
+      if (tipo != lowerTipo) return false;
+    }
+
+    return true;
   }).toList();
 }

@@ -1510,6 +1510,9 @@ class _PedidosModuleState extends State<PedidosModule> {
   double _descuento = 0.0;
   bool _isLoading = false;
 
+  final TextEditingController _searchCtrl = TextEditingController();
+  String _filtroTipo = 'Todos';
+
   late final http.Client _client;
   late final bool _ownsClient;
 
@@ -1524,6 +1527,7 @@ class _PedidosModuleState extends State<PedidosModule> {
   @override
   void dispose() {
     if (_ownsClient) _client.close();
+    _searchCtrl.dispose();
     super.dispose();
   }
 
@@ -1610,20 +1614,42 @@ class _PedidosModuleState extends State<PedidosModule> {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final productosFiltrados = filterProductos(_productos, _searchCtrl.text, tipoProducto: _filtroTipo);
+
     return Scaffold(
       backgroundColor: Colors.transparent,
       body: _isLoading
           ? const Center(child: CircularProgressIndicator())
           : Column(
               children: [
+                Padding(
+                  padding: const EdgeInsets.all(16.0),
+                  child: ModuleSearchFilterBar(
+                    searchController: _searchCtrl,
+                    searchHint: 'Buscar por nombre...',
+                    onSearchChanged: (_) => setState(() {}),
+                    onClearSearch: () {
+                      _searchCtrl.clear();
+                      setState(() {});
+                    },
+                    filterLabel: 'Tipo',
+                    selectedFilter: _filtroTipo,
+                    filterOptions: const ['Todos', 'Balanceado', 'Insumo', 'Medicamento', 'Equipo'],
+                    onFilterChanged: (val) {
+                      if (val != null) setState(() => _filtroTipo = val);
+                    },
+                  ),
+                ),
                 // Catálogo de Productos
                 Expanded(
                   flex: 3,
-                  child: ListView.builder(
-                    padding: const EdgeInsets.all(16),
-                    itemCount: _productos.length,
+                  child: productosFiltrados.isEmpty
+                      ? const Center(child: Text('No se encontraron productos.'))
+                      : ListView.builder(
+                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                    itemCount: productosFiltrados.length,
                     itemBuilder: (_, i) {
-                      final p = _productos[i];
+                      final p = productosFiltrados[i];
                       final pId = p['id_producto'];
                       final cant = _carrito[pId] ?? 0;
                       return Card(
@@ -1633,63 +1659,104 @@ class _PedidosModuleState extends State<PedidosModule> {
                         margin: const EdgeInsets.only(bottom: 12),
                         shape: RoundedRectangleBorder(
                             borderRadius: BorderRadius.circular(16)),
-                        child: ListTile(
-                          leading: ProductImagePreview(
-                            remoteUrl: p['imagen_url']?.toString(),
-                            width: 64,
-                            height: 64,
-                          ),
-                          title: Text('${p['nombre']}',
-                              style:
-                                  const TextStyle(fontWeight: FontWeight.bold)),
-                          subtitle: Text(
-                              'Precio: \$${p['precio_unitario']} | Stock: ${p['stock_actual']}${double.parse(p['stock_actual'].toString()) <= 0 ? ' (Sin stock)' : ''}'),
-                          trailing: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              IconButton(
-                                icon: const Icon(Icons.remove_circle_outline,
-                                    color: Colors.red),
-                                onPressed: () {
-                                  if (cant > 0) {
-                                    setState(() {
-                                      if (cant == 1) {
-                                        _carrito.remove(pId);
-                                      } else {
-                                        _carrito[pId] = cant - 1;
-                                      }
-                                    });
-                                  }
-                                },
+                        child: LayoutBuilder(
+                          builder: (context, constraints) {
+                            final isNarrow = constraints.maxWidth < 400;
+
+                            final imageWidget = ProductImagePreview(
+                              remoteUrl: p['imagen_url']?.toString(),
+                              width: 64,
+                              height: 64,
+                            );
+
+                            final infoWidget = Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text('${p['nombre']}',
+                                    softWrap: true,
+                                    maxLines: 3,
+                                    style: const TextStyle(fontWeight: FontWeight.bold)),
+                                const SizedBox(height: 4),
+                                Text(
+                                    'Precio: \$${p['precio_unitario']} | Stock: ${p['stock_actual']}${double.parse(p['stock_actual'].toString()) <= 0 ? ' (Sin stock)' : ''}'),
+                              ],
+                            );
+
+                            final controlsWidget = Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                IconButton(
+                                  icon: const Icon(Icons.remove_circle_outline, color: Colors.red),
+                                  onPressed: () {
+                                    if (cant > 0) {
+                                      setState(() {
+                                        if (cant == 1) {
+                                          _carrito.remove(pId);
+                                        } else {
+                                          _carrito[pId] = cant - 1;
+                                        }
+                                      });
+                                    }
+                                  },
+                                ),
+                                Text('$cant',
+                                    style: const TextStyle(
+                                        fontSize: 16,
+                                        fontWeight: FontWeight.bold)),
+                                IconButton(
+                                  icon: Icon(Icons.add_circle_outline,
+                                      color: (double.parse(p['stock_actual'].toString()) <= 0 ||
+                                              cant >= double.parse(p['stock_actual'].toString()))
+                                          ? Colors.grey
+                                          : Colors.green),
+                                  onPressed: (double.parse(p['stock_actual'].toString()) <= 0 ||
+                                          cant >= double.parse(p['stock_actual'].toString()))
+                                      ? null
+                                      : () {
+                                          setState(() => _carrito[pId] = cant + 1);
+                                        },
+                                ),
+                              ],
+                            );
+
+                            if (isNarrow) {
+                              return Padding(
+                                padding: const EdgeInsets.all(12),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                                  children: [
+                                    Row(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        imageWidget,
+                                        const SizedBox(width: 12),
+                                        Expanded(child: infoWidget),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 8),
+                                    Align(
+                                      alignment: Alignment.centerRight,
+                                      child: controlsWidget,
+                                    ),
+                                  ],
+                                ),
+                              );
+                            }
+
+                            return Padding(
+                              padding: const EdgeInsets.all(12),
+                              child: Row(
+                                crossAxisAlignment: CrossAxisAlignment.center,
+                                children: [
+                                  imageWidget,
+                                  const SizedBox(width: 12),
+                                  Expanded(child: infoWidget),
+                                  const SizedBox(width: 8),
+                                  controlsWidget,
+                                ],
                               ),
-                              Text('$cant',
-                                  style: const TextStyle(
-                                      fontSize: 16,
-                                      fontWeight: FontWeight.bold)),
-                              IconButton(
-                                icon: Icon(Icons.add_circle_outline,
-                                    color: (double.parse(p['stock_actual']
-                                                    .toString()) <=
-                                                0 ||
-                                            cant >=
-                                                double.parse(p['stock_actual']
-                                                    .toString()))
-                                        ? Colors.grey
-                                        : Colors.green),
-                                onPressed: (double.parse(
-                                                p['stock_actual'].toString()) <=
-                                            0 ||
-                                        cant >=
-                                            double.parse(
-                                                p['stock_actual'].toString()))
-                                    ? null
-                                    : () {
-                                        setState(
-                                            () => _carrito[pId] = cant + 1);
-                                      },
-                              ),
-                            ],
-                          ),
+                            );
+                          },
                         ),
                       );
                     },
