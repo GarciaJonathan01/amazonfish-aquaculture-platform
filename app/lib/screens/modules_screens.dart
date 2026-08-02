@@ -7,6 +7,7 @@ import 'components/app_dialog.dart';
 import 'package:image_picker/image_picker.dart';
 import '../services/product_mutation_service.dart';
 import '../widgets/product_image_preview.dart';
+import '../widgets/order_product_line.dart';
 import '../widgets/product_inventory_card.dart';
 
 /// Base URL for API requests
@@ -1313,7 +1314,8 @@ class _ProveedoresModuleState extends State<ProveedoresModule> {
 // 5. MÓDULO PEDIDOS (CARRITO DE COMPRAS)
 // ════════════════════════════════════════════════════════════════
 class PedidosModule extends StatefulWidget {
-  const PedidosModule({super.key});
+  final http.Client? httpClient;
+  const PedidosModule({super.key, this.httpClient});
 
   @override
   State<PedidosModule> createState() => _PedidosModuleState();
@@ -1325,17 +1327,29 @@ class _PedidosModuleState extends State<PedidosModule> {
   double _descuento = 0.0;
   bool _isLoading = false;
 
+  late final http.Client _client;
+  late final bool _ownsClient;
+
   @override
   void initState() {
     super.initState();
+    _ownsClient = widget.httpClient == null;
+    _client = widget.httpClient ?? http.Client();
     _cargarProductos();
+  }
+
+  @override
+  void dispose() {
+    if (_ownsClient) _client.close();
+    super.dispose();
   }
 
   Future<void> _cargarProductos() async {
     setState(() => _isLoading = true);
     try {
       final headers = await _getHeaders();
-      final res = await http.get(Uri.parse('$_baseUrl/api/v1/productos/'), headers: headers);
+      final res = await _client.get(Uri.parse('$_baseUrl/api/v1/productos/'),
+          headers: headers);
       if (res.statusCode == 200) {
         setState(() => _productos = jsonDecode(res.body));
       }
@@ -1349,7 +1363,8 @@ class _PedidosModuleState extends State<PedidosModule> {
   double get _subtotal {
     double sub = 0.0;
     _carrito.forEach((pId, cant) {
-      final p = _productos.firstWhere((prod) => prod['id_producto'] == pId, orElse: () => null);
+      final p = _productos.firstWhere((prod) => prod['id_producto'] == pId,
+          orElse: () => null);
       if (p != null) {
         sub += double.parse(p['precio_unitario'].toString()) * cant;
       }
@@ -1357,19 +1372,25 @@ class _PedidosModuleState extends State<PedidosModule> {
     return sub;
   }
 
-  double get _total => _subtotal - _descuento > 0 ? _subtotal - _descuento : 0.0;
+  double get _total =>
+      _subtotal - _descuento > 0 ? _subtotal - _descuento : 0.0;
 
   Future<void> _crearPedido() async {
     if (_carrito.isEmpty) {
-      AppDialog.show(context, title: 'Carrito Vacío', message: 'Por favor añada al menos un producto.', type: DialogType.error);
+      AppDialog.show(context,
+          title: 'Carrito Vacío',
+          message: 'Por favor añada al menos un producto.',
+          type: DialogType.error);
       return;
     }
     setState(() => _isLoading = true);
     try {
       final headers = await _getHeaders();
-      final detalles = _carrito.entries.map((e) => {'id_producto': e.key, 'cantidad': e.value.toDouble()}).toList();
+      final detalles = _carrito.entries
+          .map((e) => {'id_producto': e.key, 'cantidad': e.value.toDouble()})
+          .toList();
 
-      final res = await http.post(
+      final res = await _client.post(
         Uri.parse('$_baseUrl/api/v1/pedidos/'),
         headers: headers,
         body: jsonEncode({
@@ -1378,15 +1399,23 @@ class _PedidosModuleState extends State<PedidosModule> {
         }),
       );
 
+      if (!mounted) return;
+
       if (res.statusCode == 201) {
-        AppDialog.show(context, title: 'Éxito', message: 'Pedido creado exitosamente en estado Borrador.', type: DialogType.success);
+        AppDialog.show(context,
+            title: 'Éxito',
+            message: 'Pedido creado exitosamente en estado Borrador.',
+            type: DialogType.success);
         setState(() {
           _carrito.clear();
           _descuento = 0.0;
         });
       } else {
         final err = jsonDecode(res.body)['detail'];
-        AppDialog.show(context, title: 'Error', message: err ?? 'No se pudo crear el pedido.', type: DialogType.error);
+        AppDialog.show(context,
+            title: 'Error',
+            message: err ?? 'No se pudo crear el pedido.',
+            type: DialogType.error);
       }
     } catch (e) {
       // ignore
@@ -1415,17 +1444,29 @@ class _PedidosModuleState extends State<PedidosModule> {
                       final pId = p['id_producto'];
                       final cant = _carrito[pId] ?? 0;
                       return Card(
-                        color: isDark ? Colors.white.withOpacity(0.04) : Colors.white,
+                        color: isDark
+                            ? Colors.white.withOpacity(0.04)
+                            : Colors.white,
                         margin: const EdgeInsets.only(bottom: 12),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                        shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(16)),
                         child: ListTile(
-                          title: Text('${p['nombre']}', style: const TextStyle(fontWeight: FontWeight.bold)),
-                          subtitle: Text('Precio: \$${p['precio_unitario']} | Stock: ${p['stock_actual']}'),
+                          leading: ProductImagePreview(
+                            remoteUrl: p['imagen_url']?.toString(),
+                            width: 64,
+                            height: 64,
+                          ),
+                          title: Text('${p['nombre']}',
+                              style:
+                                  const TextStyle(fontWeight: FontWeight.bold)),
+                          subtitle: Text(
+                              'Precio: \$${p['precio_unitario']} | Stock: ${p['stock_actual']}${double.parse(p['stock_actual'].toString()) <= 0 ? ' (Sin stock)' : ''}'),
                           trailing: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
                               IconButton(
-                                icon: const Icon(Icons.remove_circle_outline, color: Colors.red),
+                                icon: const Icon(Icons.remove_circle_outline,
+                                    color: Colors.red),
                                 onPressed: () {
                                   if (cant > 0) {
                                     setState(() {
@@ -1438,12 +1479,31 @@ class _PedidosModuleState extends State<PedidosModule> {
                                   }
                                 },
                               ),
-                              Text('$cant', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                              Text('$cant',
+                                  style: const TextStyle(
+                                      fontSize: 16,
+                                      fontWeight: FontWeight.bold)),
                               IconButton(
-                                icon: const Icon(Icons.add_circle_outline, color: Colors.green),
-                                onPressed: () {
-                                  setState(() => _carrito[pId] = cant + 1);
-                                },
+                                icon: Icon(Icons.add_circle_outline,
+                                    color: (double.parse(p['stock_actual']
+                                                    .toString()) <=
+                                                0 ||
+                                            cant >=
+                                                double.parse(p['stock_actual']
+                                                    .toString()))
+                                        ? Colors.grey
+                                        : Colors.green),
+                                onPressed: (double.parse(
+                                                p['stock_actual'].toString()) <=
+                                            0 ||
+                                        cant >=
+                                            double.parse(
+                                                p['stock_actual'].toString()))
+                                    ? null
+                                    : () {
+                                        setState(
+                                            () => _carrito[pId] = cant + 1);
+                                      },
                               ),
                             ],
                           ),
@@ -1457,32 +1517,46 @@ class _PedidosModuleState extends State<PedidosModule> {
                   padding: const EdgeInsets.all(20),
                   decoration: BoxDecoration(
                     color: isDark ? const Color(0xFF1E293B) : Colors.white,
-                    borderRadius: const BorderRadius.only(topLeft: Radius.circular(24), topRight: Radius.circular(24)),
-                    boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.05), blurRadius: 10, spreadRadius: 2)],
+                    borderRadius: const BorderRadius.only(
+                        topLeft: Radius.circular(24),
+                        topRight: Radius.circular(24)),
+                    boxShadow: [
+                      BoxShadow(
+                          color: Colors.black.withOpacity(0.05),
+                          blurRadius: 10,
+                          spreadRadius: 2)
+                    ],
                   ),
                   child: Column(
                     children: [
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          const Text('Subtotal:', style: TextStyle(fontSize: 16)),
-                          Text('\$${_subtotal.toStringAsFixed(2)}', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                          const Text('Subtotal:',
+                              style: TextStyle(fontSize: 16)),
+                          Text('\$${_subtotal.toStringAsFixed(2)}',
+                              style: const TextStyle(
+                                  fontSize: 16, fontWeight: FontWeight.bold)),
                         ],
                       ),
                       const SizedBox(height: 8),
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          const Text('Descuento:', style: TextStyle(fontSize: 16)),
+                          const Text('Descuento:',
+                              style: TextStyle(fontSize: 16)),
                           SizedBox(
                             width: 80,
                             height: 32,
                             child: TextField(
                               keyboardType: TextInputType.number,
                               style: const TextStyle(fontSize: 14),
-                              decoration: const InputDecoration(contentPadding: EdgeInsets.symmetric(horizontal: 8)),
+                              decoration: const InputDecoration(
+                                  contentPadding:
+                                      EdgeInsets.symmetric(horizontal: 8)),
                               onChanged: (val) {
-                                setState(() => _descuento = double.tryParse(val) ?? 0.0);
+                                setState(() =>
+                                    _descuento = double.tryParse(val) ?? 0.0);
                               },
                             ),
                           ),
@@ -1492,8 +1566,14 @@ class _PedidosModuleState extends State<PedidosModule> {
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          const Text('Total:', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
-                          Text('\$${_total.toStringAsFixed(2)}', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Color(0xFF0284C7))),
+                          const Text('Total:',
+                              style: TextStyle(
+                                  fontSize: 18, fontWeight: FontWeight.bold)),
+                          Text('\$${_total.toStringAsFixed(2)}',
+                              style: const TextStyle(
+                                  fontSize: 18,
+                                  fontWeight: FontWeight.bold,
+                                  color: Color(0xFF0284C7))),
                         ],
                       ),
                       const SizedBox(height: 16),
@@ -1502,8 +1582,11 @@ class _PedidosModuleState extends State<PedidosModule> {
                         height: 48,
                         child: ElevatedButton(
                           onPressed: _crearPedido,
-                          style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF0284C7), foregroundColor: Colors.white),
-                          child: const Text('Crear Pedido Borrador', style: TextStyle(fontWeight: FontWeight.bold)),
+                          style: ElevatedButton.styleFrom(
+                              backgroundColor: const Color(0xFF0284C7),
+                              foregroundColor: Colors.white),
+                          child: const Text('Crear Pedido Borrador',
+                              style: TextStyle(fontWeight: FontWeight.bold)),
                         ),
                       ),
                     ],
@@ -1519,7 +1602,8 @@ class _PedidosModuleState extends State<PedidosModule> {
 // 6. MÓDULO VENTAS (COBROS Y PROFORMA DIGITAL)
 // ════════════════════════════════════════════════════════════════
 class VentasModule extends StatefulWidget {
-  const VentasModule({super.key});
+  final http.Client? httpClient;
+  const VentasModule({super.key, this.httpClient});
 
   @override
   State<VentasModule> createState() => _VentasModuleState();
@@ -1529,17 +1613,30 @@ class _VentasModuleState extends State<VentasModule> {
   List<dynamic> _pedidos = [];
   bool _isLoading = false;
 
+  late final http.Client _client;
+  late final bool _ownsClient;
+
   @override
   void initState() {
     super.initState();
+    _ownsClient = widget.httpClient == null;
+    _client = widget.httpClient ?? http.Client();
     _cargarPedidos();
+  }
+
+  @override
+  void dispose() {
+    if (_ownsClient) _client.close();
+    super.dispose();
   }
 
   Future<void> _cargarPedidos() async {
     setState(() => _isLoading = true);
     try {
       final headers = await _getHeaders();
-      final res = await http.get(Uri.parse('$_baseUrl/api/v1/pedidos/?estado=borrador'), headers: headers);
+      final res = await _client.get(
+          Uri.parse('$_baseUrl/api/v1/pedidos/?estado=borrador'),
+          headers: headers);
       if (res.statusCode == 200) {
         setState(() => _pedidos = jsonDecode(res.body));
       }
@@ -1559,50 +1656,112 @@ class _VentasModuleState extends State<VentasModule> {
       builder: (ctx) {
         final isDark = Theme.of(ctx).brightness == Brightness.dark;
         return AlertDialog(
-          title: Text('Procesar Cobro', style: GoogleFonts.inter(fontWeight: FontWeight.bold)),
+          title: Text('Procesar Cobro',
+              style: GoogleFonts.inter(fontWeight: FontWeight.bold)),
           backgroundColor: isDark ? const Color(0xFF1E293B) : Colors.white,
           content: StatefulBuilder(
             builder: (context, setDialogState) {
-              return Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text('Pedido ID: ${pedido['id_pedido'].substring(0, 8)}', style: const TextStyle(fontWeight: FontWeight.bold)),
-                  const SizedBox(height: 8),
-                  Text('Total a pagar: \$${pedido['total']}', style: const TextStyle(fontSize: 16, color: Color(0xFF0284C7), fontWeight: FontWeight.bold)),
-                  const SizedBox(height: 16),
-                  DropdownButtonFormField<String>(
-                    value: selectedMetodo,
-                    decoration: const InputDecoration(labelText: 'Método de Pago'),
-                    items: const [
-                      DropdownMenuItem(value: 'efectivo', child: Text('Efectivo')),
-                      DropdownMenuItem(value: 'transferencia', child: Text('Transferencia Bancaria')),
-                    ],
-                    onChanged: (val) => setDialogState(() => selectedMetodo = val ?? 'efectivo'),
-                  ),
-                  TextField(
-                    controller: amountCtrl,
-                    keyboardType: TextInputType.number,
-                    decoration: const InputDecoration(labelText: 'Monto Recibido'),
-                  ),
-                ],
+              final List<dynamic> detalles = pedido['detalles'] ?? [];
+              final double subtotal =
+                  double.parse(pedido['subtotal'].toString());
+              final double descuento =
+                  double.parse(pedido['descuento'].toString());
+              final double total = double.parse(pedido['total'].toString());
+
+              return SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text('Pedido ID: ${pedido['id_pedido'].substring(0, 8)}',
+                        style: const TextStyle(fontWeight: FontWeight.bold)),
+                    const SizedBox(height: 16),
+                    // Lista de productos
+                    ...detalles.map<Widget>((d) {
+                      return OrderProductLine(
+                        producto: d['producto'],
+                        cantidad: d['cantidad'] ?? 0,
+                        precioUnitario: d['precio_unitario'] ?? 0,
+                        subtotal: d['subtotal'] ?? 0,
+                        compact: true,
+                      );
+                    }),
+                    const Divider(height: 24),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        const Text('Subtotal:'),
+                        Text('\$${subtotal.toStringAsFixed(2)}'),
+                      ],
+                    ),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        const Text('Descuento:'),
+                        Text('\$${descuento.toStringAsFixed(2)}'),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        const Text('Total a pagar:',
+                            style: TextStyle(
+                                fontWeight: FontWeight.bold, fontSize: 16)),
+                        Text('\$${total.toStringAsFixed(2)}',
+                            style: const TextStyle(
+                                fontSize: 16,
+                                color: Color(0xFF0284C7),
+                                fontWeight: FontWeight.bold)),
+                      ],
+                    ),
+                    const SizedBox(height: 16),
+                    DropdownButtonFormField<String>(
+                      value: selectedMetodo,
+                      decoration:
+                          const InputDecoration(labelText: 'Método de Pago'),
+                      items: const [
+                        DropdownMenuItem(
+                            value: 'efectivo', child: Text('Efectivo')),
+                        DropdownMenuItem(
+                            value: 'transferencia',
+                            child: Text('Transferencia Bancaria')),
+                      ],
+                      onChanged: (val) => setDialogState(
+                          () => selectedMetodo = val ?? 'efectivo'),
+                    ),
+                    TextField(
+                      controller: amountCtrl,
+                      keyboardType: TextInputType.number,
+                      decoration:
+                          const InputDecoration(labelText: 'Monto Recibido'),
+                    ),
+                  ],
+                ),
               );
             },
           ),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancelar')),
+            TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('Cancelar')),
             ElevatedButton(
               onPressed: () async {
                 final recibido = double.tryParse(amountCtrl.text) ?? 0.0;
                 if (recibido < double.parse(pedido['total'].toString())) {
-                  AppDialog.show(context, title: 'Monto insuficiente', message: 'El monto pagado debe ser mayor o igual al total.', type: DialogType.error);
+                  AppDialog.show(context,
+                      title: 'Monto insuficiente',
+                      message:
+                          'El monto pagado debe ser mayor o igual al total.',
+                      type: DialogType.error);
                   return;
                 }
                 Navigator.pop(ctx);
                 setState(() => _isLoading = true);
                 try {
                   final headers = await _getHeaders();
-                  final res = await http.post(
-                    Uri.parse('$_baseUrl/api/v1/ventas/pagar/${pedido['id_pedido']}'),
+                  final res = await _client.post(
+                    Uri.parse(
+                        '$_baseUrl/api/v1/ventas/pagar/${pedido['id_pedido']}'),
                     headers: headers,
                     body: jsonEncode({
                       'metodo_pago': selectedMetodo,
@@ -1610,17 +1769,22 @@ class _VentasModuleState extends State<VentasModule> {
                     }),
                   );
 
+                  if (!mounted) return;
+
                   if (res.statusCode == 201) {
                     final venta = jsonDecode(res.body);
                     _cargarPedidos();
-                    
+
                     // Mostrar Proforma Digital resultante
                     if (mounted) {
                       _mostrarProformaDigital(venta);
                     }
                   } else {
                     final err = jsonDecode(res.body)['detail'];
-                    AppDialog.show(context, title: 'Error de Cobro', message: err ?? 'No se pudo registrar la venta.', type: DialogType.error);
+                    AppDialog.show(context,
+                        title: 'Error de Cobro',
+                        message: err ?? 'No se pudo registrar la venta.',
+                        type: DialogType.error);
                   }
                 } catch (e) {
                   // ignore
@@ -1645,7 +1809,8 @@ class _VentasModuleState extends State<VentasModule> {
         final List<dynamic> detalles = ped['detalles'] ?? [];
 
         return Dialog(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+          shape:
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
           backgroundColor: isDark ? const Color(0xFF0F172A) : Colors.white,
           child: Padding(
             padding: const EdgeInsets.all(24),
@@ -1657,27 +1822,32 @@ class _VentasModuleState extends State<VentasModule> {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Text('PROFORMA DIGITAL', style: GoogleFonts.inter(fontWeight: FontWeight.bold, fontSize: 18, color: const Color(0xFF0284C7))),
-                      const Icon(Icons.receipt_long, color: Color(0xFF0284C7), size: 28),
+                      Text('PROFORMA DIGITAL',
+                          style: GoogleFonts.inter(
+                              fontWeight: FontWeight.bold,
+                              fontSize: 18,
+                              color: const Color(0xFF0284C7))),
+                      const Icon(Icons.receipt_long,
+                          color: Color(0xFF0284C7), size: 28),
                     ],
                   ),
                   const Divider(height: 24),
-                  Text('Venta ID: ${venta['id_venta']}', style: const TextStyle(fontSize: 12, color: Colors.grey)),
-                  Text('Fecha: ${venta['fecha_venta']?.substring(0, 19).replaceFirst('T', ' ')}', style: const TextStyle(fontSize: 12, color: Colors.grey)),
+                  Text('Venta ID: ${venta['id_venta']}',
+                      style: const TextStyle(fontSize: 12, color: Colors.grey)),
+                  Text(
+                      'Fecha: ${venta['fecha_venta']?.substring(0, 19).replaceFirst('T', ' ')}',
+                      style: const TextStyle(fontSize: 12, color: Colors.grey)),
                   const SizedBox(height: 12),
-                  const Text('Detalle de Productos:', style: TextStyle(fontWeight: FontWeight.bold)),
+                  const Text('Detalle de Productos:',
+                      style: TextStyle(fontWeight: FontWeight.bold)),
                   const SizedBox(height: 8),
                   ...detalles.map((d) {
-                    final prod = d['producto'] ?? {};
-                    return Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 4),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Expanded(child: Text('${prod['nombre'] ?? "Producto"} x${d['cantidad']}')),
-                          Text('\$${d['subtotal']}'),
-                        ],
-                      ),
+                    return OrderProductLine(
+                      producto: d['producto'],
+                      cantidad: d['cantidad'] ?? 0,
+                      precioUnitario: d['precio_unitario'] ?? 0,
+                      subtotal: d['subtotal'] ?? 0,
+                      compact: false,
                     );
                   }),
                   const Divider(height: 24),
@@ -1698,16 +1868,26 @@ class _VentasModuleState extends State<VentasModule> {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      const Text('Total Pagado:', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-                      Text('\$${ped['total']}', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: Color(0xFF0284C7))),
+                      const Text('Total Pagado:',
+                          style: TextStyle(
+                              fontWeight: FontWeight.bold, fontSize: 16)),
+                      Text('\$${ped['total']}',
+                          style: const TextStyle(
+                              fontWeight: FontWeight.bold,
+                              fontSize: 16,
+                              color: Color(0xFF0284C7))),
                     ],
                   ),
                   const SizedBox(height: 12),
-                  Text('Método de Pago: ${venta['metodo_pago']?.toString().toUpperCase()}', style: const TextStyle(fontWeight: FontWeight.bold)),
+                  Text(
+                      'Método de Pago: ${venta['metodo_pago']?.toString().toUpperCase()}',
+                      style: const TextStyle(fontWeight: FontWeight.bold)),
                   const SizedBox(height: 24),
                   ElevatedButton(
                     onPressed: () => Navigator.pop(ctx),
-                    style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF0284C7), foregroundColor: Colors.white),
+                    style: ElevatedButton.styleFrom(
+                        backgroundColor: const Color(0xFF0284C7),
+                        foregroundColor: Colors.white),
                     child: const Text('Listo'),
                   ),
                 ],
@@ -1734,15 +1914,24 @@ class _VentasModuleState extends State<VentasModule> {
                   itemBuilder: (_, i) {
                     final ped = _pedidos[i];
                     return Card(
-                      color: isDark ? Colors.white.withOpacity(0.04) : Colors.white,
+                      color: isDark
+                          ? Colors.white.withOpacity(0.04)
+                          : Colors.white,
                       margin: const EdgeInsets.only(bottom: 12),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                      shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(16)),
                       child: ListTile(
-                        title: Text('Pedido #${ped['id_pedido'].substring(0, 8)}', style: const TextStyle(fontWeight: FontWeight.bold)),
-                        subtitle: Text('Fecha: ${ped['fecha_pedido']?.substring(0, 10)}\nTotal: \$${ped['total']}'),
+                        title: Text(
+                            'Pedido #${ped['id_pedido'].substring(0, 8)}',
+                            style:
+                                const TextStyle(fontWeight: FontWeight.bold)),
+                        subtitle: Text(
+                            'Fecha: ${ped['fecha_pedido']?.substring(0, 10)}\nProductos: ${(ped['detalles'] as List?)?.length ?? 0}\nTotal: \$${ped['total']}'),
                         trailing: ElevatedButton(
                           onPressed: () => _cobrarDialog(ped),
-                          style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF10B981), foregroundColor: Colors.white),
+                          style: ElevatedButton.styleFrom(
+                              backgroundColor: const Color(0xFF10B981),
+                              foregroundColor: Colors.white),
                           child: const Text('Cobrar'),
                         ),
                       ),
