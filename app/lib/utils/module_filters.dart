@@ -106,10 +106,13 @@ List<dynamic> filterUsuarios(
   }).toList();
 }
 
-List<dynamic> filterProductos(List<dynamic>? productos, String searchText, {String? tipoProducto}) {
+List<dynamic> filterProductos(List<dynamic>? productos, String searchText,
+    {String? tipoProducto}) {
   if (productos == null) return [];
   final normSearch = normalizeText(searchText);
-  final isTipoFilterActive = tipoProducto != null && tipoProducto.trim().isNotEmpty && normalizeText(tipoProducto) != 'todos';
+  final isTipoFilterActive = tipoProducto != null &&
+      tipoProducto.trim().isNotEmpty &&
+      normalizeText(tipoProducto) != 'todos';
   final lowerTipo = normalizeText(tipoProducto);
 
   return productos.where((p) {
@@ -122,6 +125,119 @@ List<dynamic> filterProductos(List<dynamic>? productos, String searchText, {Stri
     if (isTipoFilterActive) {
       final tipo = normalizeText(p['tipo_producto']?.toString());
       if (tipo != lowerTipo) return false;
+    }
+
+    return true;
+  }).toList();
+}
+
+Map<String, dynamic>? resolverUsuario(
+    String? idUsuario, List<dynamic>? usuarios) {
+  if (idUsuario == null || usuarios == null) return null;
+  for (final u in usuarios) {
+    if (u is Map && u['id_usuario'] == idUsuario) {
+      return u as Map<String, dynamic>;
+    }
+  }
+  return null;
+}
+
+Map<String, dynamic>? resolverPedido(String? idPedido, List<dynamic>? pedidos) {
+  if (idPedido == null || pedidos == null) return null;
+  for (final p in pedidos) {
+    if (p is Map && p['id_pedido'] == idPedido) {
+      return p as Map<String, dynamic>;
+    }
+  }
+  return null;
+}
+
+String getNombreCompletoUsuario(Map<String, dynamic>? usuario) {
+  if (usuario == null) return '';
+  final persona = usuario['persona'];
+  if (persona is Map) {
+    final nombres = persona['nombres']?.toString() ?? '';
+    final apellidos = persona['apellidos']?.toString() ?? '';
+    return '$nombres $apellidos'.trim();
+  }
+  return '';
+}
+
+List<dynamic> filterPedidosPorUsuario(List<dynamic>? pedidos,
+    List<dynamic>? usuarios, String searchText, String selectedUserId) {
+  if (pedidos == null) return [];
+  final normSearch = normalizeText(searchText);
+  final isUserFilterActive = normalizeText(selectedUserId) != 'todos';
+
+  return pedidos.where((p) {
+    if (p is! Map) return false;
+
+    final idUsuario = p['id_usuario']?.toString();
+    if (isUserFilterActive && idUsuario != selectedUserId) {
+      return false;
+    }
+
+    if (normSearch.isNotEmpty) {
+      final u = resolverUsuario(idUsuario, usuarios);
+      if (u == null) return false;
+
+      final username = normalizeText(u['username']?.toString());
+      final persona = u['persona'];
+      String nombres = '';
+      String apellidos = '';
+      if (persona is Map) {
+        nombres = normalizeText(persona['nombres']?.toString());
+        apellidos = normalizeText(persona['apellidos']?.toString());
+      }
+      final fullName = '$nombres $apellidos'.trim();
+
+      bool matchesSearch = username.contains(normSearch) ||
+          nombres.contains(normSearch) ||
+          apellidos.contains(normSearch) ||
+          fullName.contains(normSearch);
+      if (!matchesSearch) return false;
+    }
+
+    return true;
+  }).toList();
+}
+
+List<dynamic> filterVentasPorUsuario(List<dynamic>? ventas,
+    List<dynamic>? usuarios, String searchText, String selectedUserId) {
+  if (ventas == null) return [];
+  final normSearch = normalizeText(searchText);
+  final isUserFilterActive = normalizeText(selectedUserId) != 'todos';
+
+  return ventas.where((v) {
+    if (v is! Map) return false;
+
+    final pedido = v['pedido'];
+    if (pedido is! Map) return false;
+
+    final idUsuario = pedido['id_usuario']?.toString();
+    if (isUserFilterActive && idUsuario != selectedUserId) {
+      return false;
+    }
+
+    if (normSearch.isNotEmpty) {
+      final u = resolverUsuario(idUsuario, usuarios);
+      if (u == null) return false;
+
+      final username = normalizeText(u['username']?.toString());
+      final persona = u['persona'];
+      String nombres = '';
+      String apellidos = '';
+      if (persona is Map) {
+        nombres = normalizeText(persona['nombres']?.toString());
+        apellidos = normalizeText(persona['apellidos']?.toString());
+      }
+      final fullName = '$nombres $apellidos'.trim();
+
+      bool matchesSearch = username.contains(normSearch) ||
+          nombres.contains(normSearch) ||
+          apellidos.contains(normSearch) ||
+          fullName.contains(normSearch);
+      if (!matchesSearch) return false;
     }
 
     return true;

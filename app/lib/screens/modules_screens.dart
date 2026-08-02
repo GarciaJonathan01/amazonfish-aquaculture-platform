@@ -1135,7 +1135,7 @@ class _InventarioModuleState extends State<InventarioModule> {
                   child: filteredProductos.isEmpty
                       ? const Center(child: Text('No se encontraron productos.'))
                       : ListView.builder(
-                          padding: const EdgeInsets.symmetric(horizontal: 16),
+                          padding: const EdgeInsets.only(left: 16, right: 16, bottom: 96),
                           itemCount: filteredProductos.length,
                           itemBuilder: (_, i) {
                             final p = filteredProductos[i] as Map<String, dynamic>;
@@ -2196,46 +2196,142 @@ class _VentasModuleState extends State<VentasModule> {
 // 7. MÓDULO REPORTES (KPI DASHBOARD)
 // ════════════════════════════════════════════════════════════════
 class ReportesModule extends StatefulWidget {
-  const ReportesModule({super.key});
+  final http.Client? httpClient;
+  const ReportesModule({super.key, this.httpClient});
 
   @override
   State<ReportesModule> createState() => _ReportesModuleState();
 }
 
 class _ReportesModuleState extends State<ReportesModule> {
+  final _searchCtrl = TextEditingController();
+  String _filtroUsuario = 'Todos';
+  int _selectedTab = 0;
+
   List<dynamic> _ventas = [];
+  List<dynamic> _pedidos = [];
+  List<dynamic> _usuarios = [];
+  List<dynamic> _productos = [];
+
   int _productosConAlerta = 0;
   bool _isLoading = false;
+  String? _loadError;
+
+  late http.Client _client;
+  bool _ownsClient = false;
+  final _baseUrl = 'https://amazonfish-backend.onrender.com';
+  final _authService = AuthService();
+
+  Future<Map<String, String>> _getHeaders() async {
+    final token = await _authService.getToken();
+    return {
+      'Content-Type': 'application/json',
+      if (token != null) 'Authorization': 'Bearer $token',
+    };
+  }
 
   @override
   void initState() {
     super.initState();
+    _ownsClient = widget.httpClient == null;
+    _client = widget.httpClient ?? http.Client();
     _cargarReportes();
   }
 
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    if (_ownsClient) _client.close();
+    super.dispose();
+  }
+
   Future<void> _cargarReportes() async {
-    setState(() => _isLoading = true);
+    setState(() {
+      _isLoading = true;
+      _loadError = null;
+    });
+
     try {
       final headers = await _getHeaders();
+      List<dynamic>? ventasCargadas;
+      List<dynamic>? pedidosCargados;
+      List<dynamic>? usuariosCargados;
+      List<dynamic>? productosCargados;
 
-      // Ventas
-      final resV = await http.get(Uri.parse('$_baseUrl/api/v1/ventas/'), headers: headers);
-      if (resV.statusCode == 200) {
-        _ventas = jsonDecode(resV.body);
+      // GET Ventas
+      try {
+        final resV = await _client.get(Uri.parse('$_baseUrl/api/v1/ventas/'), headers: headers);
+        if (resV.statusCode == 200) {
+          final decoded = jsonDecode(resV.body);
+          if (decoded is List) ventasCargadas = decoded;
+        } else {
+          debugPrint('Ventas error: ${resV.statusCode}');
+        }
+      } catch (e) {
+        debugPrint('Ventas exception');
       }
 
-      // Productos con alerta
-      final resP = await http.get(Uri.parse('$_baseUrl/api/v1/productos/'), headers: headers);
-      if (resP.statusCode == 200) {
-        final prods = jsonDecode(resP.body);
-        _productosConAlerta = prods.where((p) {
-          final stock = double.parse(p['stock_actual'].toString());
-          final min = double.parse(p['stock_minimo'].toString());
-          return stock < min;
-        }).length;
+      // GET Pedidos
+      try {
+        final resP = await _client.get(Uri.parse('$_baseUrl/api/v1/pedidos/'), headers: headers);
+        if (resP.statusCode == 200) {
+          final decoded = jsonDecode(resP.body);
+          if (decoded is List) pedidosCargados = decoded;
+        } else {
+          debugPrint('Pedidos error: ${resP.statusCode}');
+        }
+      } catch (e) {
+        debugPrint('Pedidos exception');
       }
+
+      // GET Usuarios
+      try {
+        final resU = await _client.get(Uri.parse('$_baseUrl/api/v1/usuarios/'), headers: headers);
+        if (resU.statusCode == 200) {
+          final decoded = jsonDecode(resU.body);
+          if (decoded is List) usuariosCargados = decoded;
+        } else {
+          debugPrint('Usuarios error: ${resU.statusCode}');
+        }
+      } catch (e) {
+        debugPrint('Usuarios exception');
+      }
+
+      // GET Productos
+      try {
+        final resPr = await _client.get(Uri.parse('$_baseUrl/api/v1/productos/'), headers: headers);
+        if (resPr.statusCode == 200) {
+          final decoded = jsonDecode(resPr.body);
+          if (decoded is List) productosCargados = decoded;
+        } else {
+          debugPrint('Productos error: ${resPr.statusCode}');
+        }
+      } catch (e) {
+        debugPrint('Productos exception');
+      }
+
+      if (!mounted) return;
+
+      setState(() {
+        if (ventasCargadas != null) _ventas = ventasCargadas;
+        if (pedidosCargados != null) _pedidos = pedidosCargados;
+        if (usuariosCargados != null) _usuarios = usuariosCargados;
+        if (productosCargados != null) {
+          _productos = productosCargados;
+          _productosConAlerta = _productos.where((p) {
+            final stock = double.tryParse(p['stock_actual']?.toString() ?? '0') ?? 0;
+            final min = double.tryParse(p['stock_minimo']?.toString() ?? '0') ?? 0;
+            return stock < min;
+          }).length;
+        }
+
+        if (ventasCargadas == null || pedidosCargados == null || usuariosCargados == null) {
+          _loadError = 'Error parcial al cargar datos.';
+        }
+      });
     } catch (e) {
-      // ignore
+      if (!mounted) return;
+      setState(() => _loadError = 'Error de conexión.');
     } finally {
       if (mounted) setState(() => _isLoading = false);
     }
@@ -2244,91 +2340,405 @@ class _ReportesModuleState extends State<ReportesModule> {
   double get _totalRecaudado {
     double total = 0.0;
     for (var v in _ventas) {
-      total += double.parse(v['monto_pagado'].toString());
+      total += double.tryParse(v['monto_pagado']?.toString() ?? '0') ?? 0;
     }
     return total;
+  }
+
+  String _getOptionForUser(String id) {
+    final u = resolverUsuario(id, _usuarios);
+    if (u == null) return '';
+    final username = u['username'];
+    final fullName = getNombreCompletoUsuario(u);
+    if (fullName.isEmpty) return '@$username';
+    return '$fullName (@$username)';
+  }
+
+  void _abrirDetalle(Map<String, dynamic> pedido, Map<String, dynamic>? ventaAsociada) {
+    showDialog(
+      context: context,
+      builder: (dialogContext) {
+        final u = resolverUsuario(pedido['id_usuario']?.toString(), _usuarios);
+        final username = u != null ? u['username'] : 'No disponible';
+        final fullName = u != null ? getNombreCompletoUsuario(u) : 'No disponible';
+
+        final detalles = pedido['detalles'] as List? ?? [];
+
+        return Dialog(
+          insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+          child: Container(
+            constraints: const BoxConstraints(maxWidth: 500, maxHeight: 700),
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Expanded(
+                      child: Text(
+                        'Detalle del Pedido #${pedido['id_pedido']?.toString().substring(0, 8) ?? ''}',
+                        style: GoogleFonts.inter(fontSize: 18, fontWeight: FontWeight.bold),
+                      ),
+                    ),
+                    IconButton(
+                      icon: const Icon(Icons.close),
+                      onPressed: () => Navigator.of(dialogContext).pop(),
+                    ),
+                  ],
+                ),
+                const Divider(),
+                Expanded(
+                  child: SingleChildScrollView(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Text('Persona: $fullName', style: const TextStyle(fontWeight: FontWeight.bold)),
+                        Text('Usuario: @$username'),
+                        Text('Fecha: ${pedido['fecha_pedido']?.toString().substring(0, 10) ?? 'N/A'}'),
+                        Text('Estado: ${pedido['estado'] ?? 'N/A'}'),
+                        Text('ID: ${pedido['id_pedido'] ?? 'N/A'}'),
+
+                        if (ventaAsociada != null) ...[
+                          const SizedBox(height: 16),
+                          Text('Información de Pago', style: GoogleFonts.inter(fontWeight: FontWeight.bold, fontSize: 16)),
+                          Text('Venta #${ventaAsociada['id_venta']?.toString().substring(0, 8) ?? 'N/A'}'),
+                          Text('Fecha: ${ventaAsociada['fecha_venta']?.toString().substring(0, 10) ?? 'N/A'}'),
+                          Text('Método de pago: ${ventaAsociada['metodo_pago'] ?? 'N/A'}'),
+                          Text('Monto pagado: \$${ventaAsociada['monto_pagado'] ?? '0.0'}'),
+                        ],
+
+                        const SizedBox(height: 16),
+                        Text('Productos', style: GoogleFonts.inter(fontWeight: FontWeight.bold, fontSize: 16)),
+                        const SizedBox(height: 8),
+
+                        ...detalles.map((d) {
+                          if (d is! Map) return const SizedBox.shrink();
+
+                          return OrderProductLine(
+                            producto: d['producto'] ?? {'nombre': 'Producto no disponible'},
+                            cantidad: double.tryParse(d['cantidad']?.toString() ?? '0') ?? 0,
+                            precioUnitario: double.tryParse(d['precio_unitario']?.toString() ?? '0') ?? 0,
+                            subtotal: double.tryParse(d['subtotal']?.toString() ?? '0') ?? 0,
+                            compact: true,
+                          );
+                        }),
+
+                        const SizedBox(height: 16),
+                        const Divider(),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            const Expanded(child: Text('Subtotal:')),
+                            Text('\$${pedido['subtotal'] ?? '0.0'}', style: const TextStyle(fontWeight: FontWeight.bold)),
+                          ],
+                        ),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            const Expanded(child: Text('Descuento:')),
+                            Text('\$${pedido['descuento'] ?? '0.0'}', style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.red)),
+                          ],
+                        ),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            const Expanded(child: Text('Total:', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold))),
+                            Text('\$${pedido['total'] ?? '0.0'}', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.lightBlue)),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+
+    if (_isLoading) {
+      return const Scaffold(
+        backgroundColor: Colors.transparent,
+        body: Center(child: CircularProgressIndicator()),
+      );
+    }
+
+    final pedidosFiltrados = filterPedidosPorUsuario(_pedidos, _usuarios, _searchCtrl.text, _filtroUsuario);
+    final ventasFiltradas = filterVentasPorUsuario(_ventas, _usuarios, _searchCtrl.text, _filtroUsuario);
+
+    final Set<String> dropdownOptions = {'Todos'};
+    for (var u in _usuarios) {
+      final name = _getOptionForUser(u['id_usuario']?.toString() ?? '');
+      if (name.isNotEmpty) dropdownOptions.add(name);
+    }
+
+    String idFromOption(String opt) {
+      if (opt == 'Todos') return 'Todos';
+      for (var u in _usuarios) {
+        final uId = u['id_usuario']?.toString() ?? '';
+        if (_getOptionForUser(uId) == opt) return uId;
+      }
+      return 'Todos';
+    }
+
+    String optionFromId(String id) {
+      if (id == 'Todos') return 'Todos';
+      final name = _getOptionForUser(id);
+      if (name.isEmpty) return 'Todos';
+      return name;
+    }
+
     return Scaffold(
       backgroundColor: Colors.transparent,
-      body: _isLoading
-          ? const Center(child: CircularProgressIndicator())
-          : Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
+      body: Column(
+        children: [
+          if (_loadError != null)
+            Container(
+              padding: const EdgeInsets.all(8),
+              margin: const EdgeInsets.only(bottom: 16),
+              color: Colors.red.withOpacity(0.1),
+              child: Row(
                 children: [
-                  const SizedBox(height: 12),
-                  Text('Resumen Comercial', style: GoogleFonts.inter(fontWeight: FontWeight.bold, fontSize: 18)),
-                  const SizedBox(height: 16),
-
-                  // Fila 1 KPIs
-                  Row(
-                    children: [
-                      Expanded(
-                        child: _kpiCard(
-                          title: 'Total Recaudado',
-                          value: '\$${_totalRecaudado.toStringAsFixed(2)}',
-                          color: const Color(0xFF10B981),
-                          icon: Icons.attach_money,
-                          isDark: isDark,
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: _kpiCard(
-                          title: 'Ventas Realizadas',
-                          value: '${_ventas.length}',
-                          color: const Color(0xFF0284C7),
-                          icon: Icons.shopping_bag_outlined,
-                          isDark: isDark,
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-
-                  // Fila 2 KPIs
-                  Row(
-                    children: [
-                      Expanded(
-                        child: _kpiCard(
-                          title: 'Productos en Alerta',
-                          value: '$_productosConAlerta',
-                          color: Colors.red,
-                          icon: Icons.warning_amber_rounded,
-                          isDark: isDark,
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 24),
-
-                  Text('Últimas Transacciones', style: GoogleFonts.inter(fontWeight: FontWeight.bold, fontSize: 16)),
-                  const SizedBox(height: 12),
-
-                  Expanded(
-                    child: _ventas.isEmpty
-                        ? const Center(child: Text('No hay ventas registradas.'))
-                        : ListView.builder(
-                            itemCount: _ventas.length > 5 ? 5 : _ventas.length,
-                            itemBuilder: (_, i) {
-                              final v = _ventas[i];
-                              return ListTile(
-                                leading: const Icon(Icons.payment, color: Color(0xFF10B981)),
-                                title: Text('Venta #${v['id_venta'].substring(0, 8)}'),
-                                subtitle: Text('Fecha: ${v['fecha_venta']?.substring(0, 10)} | Pago: ${v['metodo_pago']}'),
-                                trailing: Text('\$${v['monto_pagado']}', style: const TextStyle(fontWeight: FontWeight.bold)),
-                              );
-                            },
-                          ),
+                  const Icon(Icons.error, color: Colors.red),
+                  const SizedBox(width: 8),
+                  Expanded(child: Text(_loadError!, style: const TextStyle(color: Colors.red))),
+                  TextButton(
+                    onPressed: _cargarReportes,
+                    child: const Text('Reintentar', style: TextStyle(color: Colors.red)),
                   ),
                 ],
               ),
             ),
+          Expanded(
+            child: ListView(
+              padding: const EdgeInsets.all(24),
+              children: [
+                Text('Resumen Comercial', style: GoogleFonts.inter(fontWeight: FontWeight.bold, fontSize: 18)),
+                const SizedBox(height: 16),
+                LayoutBuilder(
+                  builder: (context, constraints) {
+                    final kpi1 = _kpiCard(title: 'Total Recaudado', value: '\$${_totalRecaudado.toStringAsFixed(2)}', color: Colors.green, icon: Icons.payments, isDark: isDark);
+                    final kpi2 = _kpiCard(title: 'Ventas Realizadas', value: '${_ventas.length}', color: Colors.blue, icon: Icons.shopping_cart, isDark: isDark);
+                    final kpi3 = _kpiCard(title: 'Productos en Alerta', value: '$_productosConAlerta', color: Colors.orange, icon: Icons.warning, isDark: isDark);
+
+                    if (constraints.maxWidth < 360) {
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          kpi1, const SizedBox(height: 12),
+                          kpi2, const SizedBox(height: 12),
+                          kpi3,
+                        ],
+                      );
+                    } else if (constraints.maxWidth < 600) {
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Row(
+                            children: [
+                              Expanded(child: kpi1),
+                              const SizedBox(width: 12),
+                              Expanded(child: kpi2),
+                            ],
+                          ),
+                          const SizedBox(height: 12),
+                          kpi3,
+                        ],
+                      );
+                    } else {
+                      return Row(
+                        children: [
+                          Expanded(child: kpi1),
+                          const SizedBox(width: 12),
+                          Expanded(child: kpi2),
+                          const SizedBox(width: 12),
+                          Expanded(child: kpi3),
+                        ],
+                      );
+                    }
+                  },
+                ),
+
+                const SizedBox(height: 24),
+                ModuleSearchFilterBar(
+                  searchController: _searchCtrl,
+                  searchHint: 'Buscar por persona, usuario o ID...',
+                  onSearchChanged: (val) {
+                    setState(() {});
+                  },
+                  onClearSearch: () {
+                    _searchCtrl.clear();
+                    setState(() {});
+                  },
+                  filterLabel: 'Filtrar por Usuario',
+                  selectedFilter: optionFromId(_filtroUsuario),
+                  filterOptions: dropdownOptions.toList(),
+                  onFilterChanged: (val) {
+                    if (val != null) {
+                      setState(() => _filtroUsuario = idFromOption(val));
+                    }
+                  },
+                ),
+
+                const SizedBox(height: 24),
+                Container(
+                  height: 48,
+                  padding: const EdgeInsets.all(4),
+                  decoration: BoxDecoration(
+                    color: isDark ? Colors.white.withOpacity(0.1) : Colors.grey[200],
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: GestureDetector(
+                          onTap: () => setState(() => _selectedTab = 0),
+                          child: Container(
+                            decoration: BoxDecoration(
+                              color: _selectedTab == 0 ? (isDark ? Colors.grey[800] : Colors.white) : Colors.transparent,
+                              borderRadius: BorderRadius.circular(8),
+                              boxShadow: _selectedTab == 0 ? [const BoxShadow(color: Colors.black12, blurRadius: 4, offset: Offset(0, 2))] : [],
+                            ),
+                            alignment: Alignment.center,
+                            child: Text('Historial de Pedidos', style: GoogleFonts.inter(fontWeight: _selectedTab == 0 ? FontWeight.bold : FontWeight.normal, color: _selectedTab == 0 ? (isDark ? Colors.white : Colors.black) : (isDark ? Colors.white54 : Colors.black54))),
+                          ),
+                        ),
+                      ),
+                      Expanded(
+                        child: GestureDetector(
+                          onTap: () => setState(() => _selectedTab = 1),
+                          child: Container(
+                            decoration: BoxDecoration(
+                              color: _selectedTab == 1 ? (isDark ? Colors.grey[800] : Colors.white) : Colors.transparent,
+                              borderRadius: BorderRadius.circular(8),
+                              boxShadow: _selectedTab == 1 ? [const BoxShadow(color: Colors.black12, blurRadius: 4, offset: Offset(0, 2))] : [],
+                            ),
+                            alignment: Alignment.center,
+                            child: Text('Últimas Transacciones', style: GoogleFonts.inter(fontWeight: _selectedTab == 1 ? FontWeight.bold : FontWeight.normal, color: _selectedTab == 1 ? (isDark ? Colors.white : Colors.black) : (isDark ? Colors.white54 : Colors.black54))),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 16),
+
+                if (_selectedTab == 0) ...[
+                  if (pedidosFiltrados.isEmpty)
+                    const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 24),
+                      child: Center(child: Text('No se encontraron pedidos para los filtros seleccionados.')),
+                    )
+                  else
+                    ...pedidosFiltrados.map((p) {
+                      final idUsuario = p['id_usuario']?.toString();
+                      final u = resolverUsuario(idUsuario, _usuarios);
+                      final fullName = u != null ? getNombreCompletoUsuario(u) : 'Usuario no disponible';
+                      final username = u != null ? '@${u['username']}' : '';
+                      final detalles = p['detalles'] as List? ?? [];
+                      final estado = p['estado']?.toString().toLowerCase() ?? '';
+
+                      IconData iconoEstado;
+                      Color colorEstado;
+                      if (estado == 'borrador') {
+                        iconoEstado = Icons.edit_document;
+                        colorEstado = Colors.grey;
+                      } else if (estado == 'pagado') {
+                        iconoEstado = Icons.check_circle;
+                        colorEstado = Colors.green;
+                      } else if (estado == 'enviado') {
+                        iconoEstado = Icons.local_shipping;
+                        colorEstado = Colors.blue;
+                      } else if (estado == 'pendiente') {
+                        iconoEstado = Icons.hourglass_empty;
+                        colorEstado = Colors.orange;
+                      } else if (estado == 'entregado') {
+                        iconoEstado = Icons.inventory;
+                        colorEstado = Colors.teal;
+                      } else {
+                        iconoEstado = Icons.receipt;
+                        colorEstado = Colors.grey;
+                      }
+
+                      return Card(
+                        color: isDark ? Colors.white.withOpacity(0.04) : Colors.white,
+                        margin: const EdgeInsets.only(bottom: 12),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(16),
+                          onTap: () {
+                            Map<String, dynamic>? ventaAsociada;
+                            if (estado == 'pagado') {
+                              ventaAsociada = _ventas.firstWhere((v) {
+                                final vPed = v['pedido'];
+                                return vPed is Map && vPed['id_pedido'] == p['id_pedido'];
+                              }, orElse: () => null);
+                            }
+                            _abrirDetalle(p, ventaAsociada);
+                          },
+                          child: ListTile(
+                            leading: Icon(iconoEstado, color: colorEstado, size: 32),
+                            title: Text('Pedido #${p['id_pedido']?.toString().substring(0, 8) ?? 'N/A'} - $fullName $username', style: const TextStyle(fontWeight: FontWeight.bold)),
+                            subtitle: Text('${p['fecha_pedido']?.toString().substring(0, 10) ?? 'N/A'} | Estado: $estado | Prods: ${detalles.length}'),
+                            trailing: Text('\$${p['total'] ?? '0.0'}', style: const TextStyle(fontWeight: FontWeight.bold)),
+                          ),
+                        ),
+                      );
+                    })
+                ] else ...[
+                  if (ventasFiltradas.isEmpty)
+                    const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 24),
+                      child: Center(child: Text('No se encontraron transacciones.')),
+                    )
+                  else
+                    ...ventasFiltradas.take(5).map((v) {
+                      final vPed = v['pedido'];
+                      final idUsuario = vPed is Map ? vPed['id_usuario']?.toString() : null;
+                      final u = resolverUsuario(idUsuario, _usuarios);
+                      final fullName = u != null ? getNombreCompletoUsuario(u) : 'Usuario no disponible';
+                      final username = u != null ? '@${u['username']}' : '';
+
+                      return Card(
+                        color: isDark ? Colors.white.withOpacity(0.04) : Colors.white,
+                        margin: const EdgeInsets.only(bottom: 12),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(16),
+                          onTap: () {
+                            Map<String, dynamic>? pedidoCompleto;
+                            if (vPed is Map && vPed.containsKey('detalles')) {
+                              pedidoCompleto = vPed as Map<String, dynamic>;
+                            } else if (vPed is Map) {
+                              pedidoCompleto = resolverPedido(vPed['id_pedido']?.toString(), _pedidos);
+                            }
+                            if (pedidoCompleto != null) {
+                              _abrirDetalle(pedidoCompleto, v);
+                            }
+                          },
+                          child: ListTile(
+                            leading: const Icon(Icons.payment, color: Color(0xFF10B981), size: 32),
+                            title: Text('Transacción #${v['id_venta']?.toString().substring(0, 8) ?? 'N/A'} - $fullName $username', style: const TextStyle(fontWeight: FontWeight.bold)),
+                            subtitle: Text('Fecha: ${v['fecha_venta']?.toString().substring(0, 10) ?? 'N/A'} | Método de pago: ${v['metodo_pago'] ?? 'N/A'}'),
+                            trailing: Text('\$${v['monto_pagado'] ?? '0.0'}', style: const TextStyle(fontWeight: FontWeight.bold)),
+                          ),
+                        ),
+                      );
+                    })
+                ]
+              ],
+            ),
+          ),
+        ],
+      ),
     );
   }
 

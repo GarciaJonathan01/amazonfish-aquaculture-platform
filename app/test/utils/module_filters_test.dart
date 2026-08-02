@@ -198,11 +198,13 @@ void main() {
       });
 
       test('Combina nombre y tipo', () {
-        final res = filterProductos(productos, 'camara', tipoProducto: 'equipo');
+        final res =
+            filterProductos(productos, 'camara', tipoProducto: 'equipo');
         expect(res.length, 1);
         expect(res.first['nombre'], 'Cámara');
 
-        final resEmpty = filterProductos(productos, 'camara', tipoProducto: 'balanceado');
+        final resEmpty =
+            filterProductos(productos, 'camara', tipoProducto: 'balanceado');
         expect(resEmpty.isEmpty, true);
       });
 
@@ -210,6 +212,116 @@ void main() {
         final res = filterProductos([
           {'nombre': null, 'tipo_producto': null}
         ], '', tipoProducto: null);
+        expect(res.length, 1);
+      });
+    });
+
+    group('Reportes (Pedidos y Ventas)', () {
+      final usuarios = [
+        {
+          'id_usuario': 'u1',
+          'username': 'jperez',
+          'persona': {'nombres': 'Jos\u00E9', 'apellidos': 'P\u00E9rez'},
+        },
+      ];
+
+      final pedidos = [
+        {'id_pedido': 'p1', 'id_usuario': 'u1', 'subtotal': 100},
+        {
+          'id_pedido': 'p2',
+          'id_usuario': 'u2',
+          'subtotal': 50
+        }, // Usuario no en la lista
+      ];
+
+      final ventas = [
+        {
+          'id_venta': 'v1',
+          'pedido': {'id_pedido': 'p1', 'id_usuario': 'u1'}
+        },
+        {
+          'id_venta': 'v2',
+          'pedido': {'id_pedido': 'p2', 'id_usuario': 'u2'}
+        },
+      ];
+
+      test('resuelve usuario por id', () {
+        final res = resolverUsuario('u1', usuarios);
+        expect(res?['username'], 'jperez');
+      });
+
+      test('resuelve pedido por id', () {
+        final res = resolverPedido('p1', pedidos);
+        expect(res?['subtotal'], 100);
+      });
+
+      test('busca pedido por nombre', () {
+        final res = filterPedidosPorUsuario(pedidos, usuarios, 'jos\u00E9', 'Todos');
+        expect(res.length, 1);
+        expect(res.first['id_pedido'], 'p1');
+      });
+
+      test('busca pedido por apellido', () {
+        final res =
+            filterPedidosPorUsuario(pedidos, usuarios, 'p\u00E9rez', 'Todos');
+        expect(res.length, 1);
+      });
+
+      test('busca pedido por nombre completo', () {
+        final res =
+            filterPedidosPorUsuario(pedidos, usuarios, 'jos\u00E9 p\u00E9rez', 'Todos');
+        expect(res.length, 1);
+      });
+
+      test('busca pedido por username', () {
+        final res =
+            filterPedidosPorUsuario(pedidos, usuarios, 'jperez', 'Todos');
+        expect(res.length, 1);
+      });
+
+      test('filtra por id_usuario especifico', () {
+        final res = filterPedidosPorUsuario(pedidos, usuarios, '', 'u1');
+        expect(res.length, 1);
+        expect(res.first['id_pedido'], 'p1');
+      });
+
+      test('combina busqueda y usuario', () {
+        final res = filterPedidosPorUsuario(pedidos, usuarios, 'jperez', 'u1');
+        expect(res.length, 1);
+
+        final resEmpty =
+            filterPedidosPorUsuario(pedidos, usuarios, 'mgomez', 'u1');
+        expect(resEmpty.isEmpty, true);
+      });
+
+      test('filtra ventas por persona', () {
+        final res = filterVentasPorUsuario(ventas, usuarios, 'jos\u00E9', 'Todos');
+        expect(res.length, 1);
+        expect(res.first['id_venta'], 'v1');
+      });
+
+      test('persona null, pedido o venta incompletos no generan excepcion', () {
+        final badUsuarios = [
+          {'id_usuario': 'u3', 'username': 'test'}
+        ]; // sin persona
+        final resPedidos = filterPedidosPorUsuario([
+          {'id_pedido': 'px'}
+        ], badUsuarios, 'jperez', 'Todos');
+        expect(resPedidos.isEmpty, true);
+
+        final resVentas = filterVentasPorUsuario([
+          {'id_venta': 'vx'}
+        ], badUsuarios, 'jperez', 'Todos');
+        expect(resVentas.isEmpty, true);
+
+        final badPedidos = filterPedidosPorUsuario([
+          {'id_pedido': 'py', 'id_usuario': 'u3'}
+        ], badUsuarios, 'test', 'Todos');
+        expect(badPedidos.length, 1);
+      });
+
+      test('ignora mayusculas y tildes', () {
+        final res = filterPedidosPorUsuario(pedidos, usuarios, 'JOS', 'Todos');
         expect(res.length, 1);
       });
     });
