@@ -1,0 +1,118 @@
+String normalizeText(String? text) {
+  if (text == null) return '';
+  String normalized = text.trim().toLowerCase();
+  normalized = normalized.replaceAll(RegExp(r'[áàäâ]'), 'a');
+  normalized = normalized.replaceAll(RegExp(r'[éèëê]'), 'e');
+  normalized = normalized.replaceAll(RegExp(r'[íìïî]'), 'i');
+  normalized = normalized.replaceAll(RegExp(r'[óòöô]'), 'o');
+  normalized = normalized.replaceAll(RegExp(r'[úùüû]'), 'u');
+  return normalized;
+}
+
+List<String> getActiveRoles(Map<String, dynamic>? usuario) {
+  if (usuario == null) return [];
+  final rolesList = usuario['roles'];
+  if (rolesList is! List) return [];
+
+  final activeRoles = <String>[];
+  for (final ur in rolesList) {
+    if (ur is! Map) continue;
+    if (ur['estado'] != true) continue;
+    final rol = ur['rol'];
+    if (rol is! Map) continue;
+    final nombre = rol['nombre'];
+    if (nombre is String && nombre.trim().isNotEmpty) {
+      activeRoles.add(nombre);
+    }
+  }
+  return activeRoles;
+}
+
+List<dynamic> filterPersonas(List<dynamic>? personas, List<dynamic>? usuarios,
+    String searchText, String selectedRole) {
+  if (personas == null) return [];
+  final normSearch = normalizeText(searchText);
+  final isRoleFilterActive = normalizeText(selectedRole) != 'todos';
+  final lowerRole = normalizeText(selectedRole);
+
+  return personas.where((p) {
+    if (p is! Map) return false;
+
+    final nombres = normalizeText(p['nombres']?.toString());
+    final apellidos = normalizeText(p['apellidos']?.toString());
+    final fullName = '$nombres $apellidos'.trim();
+
+    bool matchesSearch = normSearch.isEmpty ||
+        nombres.contains(normSearch) ||
+        apellidos.contains(normSearch) ||
+        fullName.contains(normSearch);
+
+    if (!matchesSearch) return false;
+
+    if (isRoleFilterActive) {
+      if (usuarios == null) return false;
+      final idPersona = p['id_persona'];
+      final usuario = usuarios.firstWhere(
+          (u) => u is Map && u['id_persona'] == idPersona,
+          orElse: () => null);
+      if (usuario == null) return false;
+
+      final activeRoles = getActiveRoles(usuario as Map<String, dynamic>?);
+      if (!activeRoles.any((r) => normalizeText(r) == lowerRole)) {
+        return false;
+      }
+    }
+
+    return true;
+  }).toList();
+}
+
+List<dynamic> filterUsuarios(
+    List<dynamic>? usuarios, String searchText, String selectedRole) {
+  if (usuarios == null) return [];
+  final normSearch = normalizeText(searchText);
+  final isRoleFilterActive = normalizeText(selectedRole) != 'todos';
+  final lowerRole = normalizeText(selectedRole);
+
+  return usuarios.where((u) {
+    if (u is! Map) return false;
+
+    final username = normalizeText(u['username']?.toString());
+    final persona = u['persona'];
+    String nombres = '';
+    String apellidos = '';
+    if (persona is Map) {
+      nombres = normalizeText(persona['nombres']?.toString());
+      apellidos = normalizeText(persona['apellidos']?.toString());
+    }
+    final fullName = '$nombres $apellidos'.trim();
+
+    bool matchesSearch = normSearch.isEmpty ||
+        username.contains(normSearch) ||
+        nombres.contains(normSearch) ||
+        apellidos.contains(normSearch) ||
+        fullName.contains(normSearch);
+
+    if (!matchesSearch) return false;
+
+    if (isRoleFilterActive) {
+      final activeRoles = getActiveRoles(u as Map<String, dynamic>?);
+      if (!activeRoles.any((r) => normalizeText(r) == lowerRole)) {
+        return false;
+      }
+    }
+
+    return true;
+  }).toList();
+}
+
+List<dynamic> filterProductos(List<dynamic>? productos, String searchText) {
+  if (productos == null) return [];
+  final normSearch = normalizeText(searchText);
+
+  return productos.where((p) {
+    if (p is! Map) return false;
+    final nombre = normalizeText(p['nombre']?.toString());
+    return normSearch.isEmpty || nombre.contains(normSearch);
+  }).toList();
+}

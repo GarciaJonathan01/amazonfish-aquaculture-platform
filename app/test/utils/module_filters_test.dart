@@ -1,0 +1,173 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:amazonfish/utils/module_filters.dart';
+
+void main() {
+  group('Module Filters', () {
+    test('Búsqueda ignora mayúsculas', () {
+      final res = normalizeText('JOSÉ');
+      expect(res, 'jose');
+    });
+
+    test('Búsqueda ignora tildes', () {
+      final res = normalizeText('Álvarez');
+      expect(res, 'alvarez');
+    });
+
+    test('Datos null o incompletos no generan excepción', () {
+      expect(normalizeText(null), '');
+      expect(getActiveRoles(null), []);
+      expect(getActiveRoles({'roles': null}), []);
+      expect(filterPersonas(null, null, '', 'Todos'), []);
+      expect(filterUsuarios(null, '', 'Todos'), []);
+      expect(filterProductos(null, ''), []);
+    });
+
+    group('Personas', () {
+      final List<dynamic> personas = [
+        {'id_persona': '1', 'nombres': 'José', 'apellidos': 'Pérez'},
+        {'id_persona': '2', 'nombres': 'María', 'apellidos': 'Gómez'},
+        {'id_persona': '3', 'nombres': 'Ana', 'apellidos': 'Ríos'},
+      ];
+
+      final List<dynamic> usuarios = [
+        {
+          'id_usuario': 'u1',
+          'id_persona': '1',
+          'roles': [
+            {
+              'estado': true,
+              'rol': {'nombre': 'administrador'}
+            },
+            {
+              'estado': false,
+              'rol': {'nombre': 'vendedor'}
+            },
+          ]
+        },
+        {
+          'id_usuario': 'u2',
+          'id_persona': '2',
+          'roles': [
+            {
+              'estado': true,
+              'rol': {'nombre': 'vendedor'}
+            },
+            {
+              'estado': true,
+              'rol': {'nombre': 'socio'}
+            },
+          ]
+        }
+      ];
+
+      test('Persona se encuentra por nombre completo', () {
+        final res = filterPersonas(personas, usuarios, 'José Pérez', 'Todos');
+        expect(res.length, 1);
+        expect(res.first['id_persona'], '1');
+      });
+
+      test('Persona se filtra por administrador', () {
+        final res = filterPersonas(personas, usuarios, '', 'administrador');
+        expect(res.length, 1);
+        expect(res.first['id_persona'], '1');
+      });
+
+      test('Persona se filtra por vendedor', () {
+        final res = filterPersonas(personas, usuarios, '', 'vendedor');
+        expect(res.length, 1);
+        expect(res.first['id_persona'], '2'); // User 1 has it inactive
+      });
+
+      test('Persona se filtra por socio', () {
+        final res = filterPersonas(personas, usuarios, '', 'socio');
+        expect(res.length, 1);
+        expect(res.first['id_persona'], '2');
+      });
+
+      test('Roles inactivos no cuentan', () {
+        final res = filterPersonas(personas, usuarios, '', 'vendedor');
+        expect(res.length, 1);
+        expect(res.first['id_persona'], '2'); // User 1's vendedor role is false
+      });
+
+      test('Persona sin usuario aparece en Todos', () {
+        final res = filterPersonas(personas, usuarios, 'Ana', 'Todos');
+        expect(res.length, 1);
+        expect(res.first['id_persona'], '3');
+      });
+
+      test('Persona sin usuario no aparece en filtro específico', () {
+        final res = filterPersonas(personas, usuarios, 'Ana', 'administrador');
+        expect(res.isEmpty, true);
+      });
+    });
+
+    group('Usuarios', () {
+      final usuarios = [
+        {
+          'id_usuario': 'u1',
+          'username': 'jperez',
+          'persona': {'nombres': 'José', 'apellidos': 'Pérez'},
+          'roles': [
+            {
+              'estado': true,
+              'rol': {'nombre': 'administrador'}
+            },
+          ]
+        },
+        {
+          'id_usuario': 'u2',
+          'username': 'mgomez',
+          'persona': {'nombres': 'María', 'apellidos': 'Gómez'},
+          'roles': [
+            {
+              'estado': true,
+              'rol': {'nombre': 'vendedor'}
+            },
+            {
+              'estado': true,
+              'rol': {'nombre': 'socio'}
+            },
+          ]
+        },
+      ];
+
+      test('Usuario se encuentra por nombre de persona', () {
+        final res = filterUsuarios(usuarios, 'José', 'Todos');
+        expect(res.length, 1);
+        expect(res.first['username'], 'jperez');
+      });
+
+      test('Usuario se encuentra por username', () {
+        final res = filterUsuarios(usuarios, 'mgomez', 'Todos');
+        expect(res.length, 1);
+        expect(res.first['username'], 'mgomez');
+      });
+
+      test('Usuario con varios roles aparece en los filtros correspondientes',
+          () {
+        final resVendedor = filterUsuarios(usuarios, '', 'vendedor');
+        expect(resVendedor.length, 1);
+        expect(resVendedor.first['username'], 'mgomez');
+
+        final resSocio = filterUsuarios(usuarios, '', 'socio');
+        expect(resSocio.length, 1);
+        expect(resSocio.first['username'], 'mgomez');
+      });
+    });
+
+    group('Inventario', () {
+      final List<dynamic> productos = [
+        {'nombre': 'Balanceado Inicial'},
+        {'nombre': 'Cámara'},
+        {'nombre': 'Medicina'},
+      ];
+
+      test('Producto se encuentra por nombre con tilde', () {
+        final res = filterProductos(productos, 'camara');
+        expect(res.length, 1);
+        expect(res.first['nombre'], 'Cámara');
+      });
+    });
+  });
+}

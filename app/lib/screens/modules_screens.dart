@@ -9,6 +9,8 @@ import '../services/product_mutation_service.dart';
 import '../widgets/product_image_preview.dart';
 import '../widgets/order_product_line.dart';
 import '../widgets/product_inventory_card.dart';
+import '../utils/module_filters.dart';
+import '../widgets/module_search_filter_bar.dart';
 
 /// Base URL for API requests
 const String _baseUrl = String.fromEnvironment(
@@ -29,7 +31,8 @@ Future<Map<String, String>> _getHeaders() async {
 // 1. MÓDULO PERSONAS Y USUARIOS
 // ════════════════════════════════════════════════════════════════
 class PersonasUsuariosModule extends StatefulWidget {
-  const PersonasUsuariosModule({super.key});
+  final http.Client? httpClient;
+  const PersonasUsuariosModule({super.key, this.httpClient});
 
   @override
   State<PersonasUsuariosModule> createState() => _PersonasUsuariosModuleState();
@@ -41,26 +44,47 @@ class _PersonasUsuariosModuleState extends State<PersonasUsuariosModule> with Si
   List<dynamic> _usuarios = [];
   bool _isLoading = false;
 
+  late http.Client _client;
+  bool _ownsClient = false;
+
+  final _searchPersonasCtrl = TextEditingController();
+  final _searchUsuariosCtrl = TextEditingController();
+  String _filtroRolPersonas = 'Todos';
+  String _filtroRolUsuarios = 'Todos';
+
   @override
   void initState() {
     super.initState();
+    _ownsClient = widget.httpClient == null;
+    _client = widget.httpClient ?? http.Client();
     _tabController = TabController(length: 2, vsync: this);
     _cargarDatos();
+  }
+
+  @override
+  void dispose() {
+    if (_ownsClient) {
+      _client.close();
+    }
+    _searchPersonasCtrl.dispose();
+    _searchUsuariosCtrl.dispose();
+    _tabController.dispose();
+    super.dispose();
   }
 
   Future<void> _cargarDatos() async {
     setState(() => _isLoading = true);
     try {
       final headers = await _getHeaders();
-      
+
       // Personas
-      final resP = await http.get(Uri.parse('$_baseUrl/api/v1/personas/'), headers: headers);
+      final resP = await _client.get(Uri.parse('$_baseUrl/api/v1/personas/'), headers: headers);
       if (resP.statusCode == 200) {
         _personas = jsonDecode(resP.body);
       }
 
       // Usuarios
-      final resU = await http.get(Uri.parse('$_baseUrl/api/v1/usuarios/'), headers: headers);
+      final resU = await _client.get(Uri.parse('$_baseUrl/api/v1/usuarios/'), headers: headers);
       if (resU.statusCode == 200) {
         _usuarios = jsonDecode(resU.body);
       }
@@ -102,7 +126,7 @@ class _PersonasUsuariosModuleState extends State<PersonasUsuariosModule> with Si
             ElevatedButton(
               onPressed: () async {
                 if (namesCtrl.text.isEmpty || lastCtrl.text.isEmpty || idCtrl.text.isEmpty || emailCtrl.text.isEmpty) {
-                  AppDialog.show(context, title: 'Campos incompletos', message: 'Por favor llene los campos obligatorios', type: DialogType.error);
+                  if (!mounted) return; AppDialog.show(context, title: 'Campos incompletos', message: 'Por favor llene los campos obligatorios', type: DialogType.error);
                   return;
                 }
                 Navigator.pop(ctx);
@@ -121,11 +145,11 @@ class _PersonasUsuariosModuleState extends State<PersonasUsuariosModule> with Si
                     }),
                   );
                   if (res.statusCode == 201) {
-                    AppDialog.show(context, title: 'Éxito', message: 'Persona creada correctamente', type: DialogType.success);
+                    if (!mounted) return; AppDialog.show(context, title: 'Éxito', message: 'Persona creada correctamente', type: DialogType.success);
                     _cargarDatos();
                   } else {
                     final err = jsonDecode(res.body)['detail'];
-                    AppDialog.show(context, title: 'Error', message: err ?? 'No se pudo crear', type: DialogType.error);
+                    if (!mounted) return; AppDialog.show(context, title: 'Error', message: err ?? 'No se pudo crear', type: DialogType.error);
                   }
                 } catch (e) {
                   // ignore
@@ -143,7 +167,7 @@ class _PersonasUsuariosModuleState extends State<PersonasUsuariosModule> with Si
 
   void _crearUsuarioDialog() {
     if (_personas.isEmpty) {
-      AppDialog.show(context, title: 'Sin personas', message: 'Primero cree una persona para asociarle un usuario', type: DialogType.error);
+      if (!mounted) return; AppDialog.show(context, title: 'Sin personas', message: 'Primero cree una persona para asociarle un usuario', type: DialogType.error);
       return;
     }
     String? selectedPersonaId = _personas[0]['id_persona'];
@@ -184,7 +208,7 @@ class _PersonasUsuariosModuleState extends State<PersonasUsuariosModule> with Si
             ElevatedButton(
               onPressed: () async {
                 if (userCtrl.text.isEmpty || passCtrl.text.isEmpty || selectedPersonaId == null) {
-                  AppDialog.show(context, title: 'Campos vacíos', message: 'Por favor complete todos los campos', type: DialogType.error);
+                  if (!mounted) return; AppDialog.show(context, title: 'Campos vacíos', message: 'Por favor complete todos los campos', type: DialogType.error);
                   return;
                 }
                 Navigator.pop(ctx);
@@ -201,11 +225,11 @@ class _PersonasUsuariosModuleState extends State<PersonasUsuariosModule> with Si
                     }),
                   );
                   if (res.statusCode == 201) {
-                    AppDialog.show(context, title: 'Éxito', message: 'Usuario creado correctamente', type: DialogType.success);
+                    if (!mounted) return; AppDialog.show(context, title: 'Éxito', message: 'Usuario creado correctamente', type: DialogType.success);
                     _cargarDatos();
                   } else {
                     final err = jsonDecode(res.body)['detail'];
-                    AppDialog.show(context, title: 'Error', message: err ?? 'No se pudo crear', type: DialogType.error);
+                    if (!mounted) return; AppDialog.show(context, title: 'Error', message: err ?? 'No se pudo crear', type: DialogType.error);
                   }
                 } catch (e) {
                   // ignore
@@ -224,6 +248,10 @@ class _PersonasUsuariosModuleState extends State<PersonasUsuariosModule> with Si
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+
+    final filteredPersonas = filterPersonas(_personas, _usuarios, _searchPersonasCtrl.text, _filtroRolPersonas);
+    final filteredUsuarios = filterUsuarios(_usuarios, _searchUsuariosCtrl.text, _filtroRolUsuarios);
+
     return Scaffold(
       backgroundColor: Colors.transparent,
       appBar: PreferredSize(
@@ -245,11 +273,34 @@ class _PersonasUsuariosModuleState extends State<PersonasUsuariosModule> with Si
               controller: _tabController,
               children: [
                 // Vista Personas
-                ListView.builder(
-                  padding: const EdgeInsets.all(16),
-                  itemCount: _personas.length,
-                  itemBuilder: (_, i) {
-                    final p = _personas[i];
+                Column(
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.all(16.0),
+                      child: ModuleSearchFilterBar(
+                        searchController: _searchPersonasCtrl,
+                        searchHint: 'Buscar por nombres o apellidos...',
+                        onSearchChanged: (_) => setState(() {}),
+                        onClearSearch: () {
+                          _searchPersonasCtrl.clear();
+                          setState(() {});
+                        },
+                        filterLabel: 'Rol asignado',
+                        selectedFilter: _filtroRolPersonas,
+                        filterOptions: const ['Todos', 'Administrador', 'Vendedor', 'Socio'],
+                        onFilterChanged: (val) {
+                          if (val != null) setState(() => _filtroRolPersonas = val);
+                        },
+                      ),
+                    ),
+                    Expanded(
+                      child: filteredPersonas.isEmpty
+                          ? const Center(child: Text('No se encontraron personas.'))
+                          : ListView.builder(
+                              padding: const EdgeInsets.symmetric(horizontal: 16),
+                              itemCount: filteredPersonas.length,
+                              itemBuilder: (_, i) {
+                                final p = filteredPersonas[i] as Map<String, dynamic>;
                     return Card(
                       color: isDark ? Colors.white.withOpacity(0.04) : Colors.white,
                       margin: const EdgeInsets.only(bottom: 12),
@@ -263,24 +314,56 @@ class _PersonasUsuariosModuleState extends State<PersonasUsuariosModule> with Si
                     );
                   },
                 ),
+                    ),
+                  ],
+                ),
                 // Vista Usuarios
-                ListView.builder(
-                  padding: const EdgeInsets.all(16),
-                  itemCount: _usuarios.length,
-                  itemBuilder: (_, i) {
-                    final u = _usuarios[i];
-                    return Card(
+                Column(
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.all(16.0),
+                      child: ModuleSearchFilterBar(
+                        searchController: _searchUsuariosCtrl,
+                        searchHint: 'Buscar por nombres o username...',
+                        onSearchChanged: (_) => setState(() {}),
+                        onClearSearch: () {
+                          _searchUsuariosCtrl.clear();
+                          setState(() {});
+                        },
+                        filterLabel: 'Rol activo',
+                        selectedFilter: _filtroRolUsuarios,
+                        filterOptions: const ['Todos', 'Administrador', 'Vendedor', 'Socio'],
+                        onFilterChanged: (val) {
+                          if (val != null) setState(() => _filtroRolUsuarios = val);
+                        },
+                      ),
+                    ),
+                    Expanded(
+                      child: filteredUsuarios.isEmpty
+                          ? const Center(child: Text('No se encontraron usuarios.'))
+                          : ListView.builder(
+                              padding: const EdgeInsets.symmetric(horizontal: 16),
+                              itemCount: filteredUsuarios.length,
+                              itemBuilder: (_, i) {
+                                final u = filteredUsuarios[i] as Map<String, dynamic>;
+                                final rolesStr = getActiveRoles(u as Map<String, dynamic>?).join(', ');
+                                final persona = u['persona'] ?? {};
+                                final nombrePersona = '${persona['nombres'] ?? ''} ${persona['apellidos'] ?? ''}'.trim();
+                                return Card(
                       color: isDark ? Colors.white.withOpacity(0.04) : Colors.white,
                       margin: const EdgeInsets.only(bottom: 12),
                       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
                       child: ListTile(
                         leading: const CircleAvatar(backgroundColor: Color(0xFFFF6B35), child: Icon(Icons.alternate_email, color: Colors.white)),
                         title: Text('${u['username']}', style: const TextStyle(fontWeight: FontWeight.bold)),
-                        subtitle: Text('ID Usuario: ${u['id_usuario']}\nCreado: ${u['fecha_creacion']?.substring(0, 10)}'),
+                        subtitle: Text('${nombrePersona.isNotEmpty ? '$nombrePersona\n' : ''}Roles: ${rolesStr.isEmpty ? "Ninguno" : rolesStr}'),
                         trailing: Icon(u['estado'] ? Icons.check_circle : Icons.cancel, color: u['estado'] ? Colors.green : Colors.red),
                       ),
                     );
                   },
+                ),
+                    ),
+                  ],
                 ),
               ],
             ),
@@ -303,7 +386,8 @@ class _PersonasUsuariosModuleState extends State<PersonasUsuariosModule> with Si
 // 2. MÓDULO ROLES Y PERMISOS
 // ════════════════════════════════════════════════════════════════
 class RolesPermisosModule extends StatefulWidget {
-  const RolesPermisosModule({super.key});
+  final http.Client? httpClient;
+  const RolesPermisosModule({super.key, this.httpClient});
 
   @override
   State<RolesPermisosModule> createState() => _RolesPermisosModuleState();
@@ -314,18 +398,35 @@ class _RolesPermisosModuleState extends State<RolesPermisosModule> {
   List<dynamic> _rolesDisponibles = [];
   bool _isLoading = false;
 
+  late http.Client _client;
+  bool _ownsClient = false;
+
+  final _searchCtrl = TextEditingController();
+  String _filtroRol = 'Todos';
+
   @override
   void initState() {
     super.initState();
+    _ownsClient = widget.httpClient == null;
+    _client = widget.httpClient ?? http.Client();
     _cargarUsuarios();
     _cargarRoles();
+  }
+
+  @override
+  void dispose() {
+    if (_ownsClient) {
+      _client.close();
+    }
+    _searchCtrl.dispose();
+    super.dispose();
   }
 
   Future<void> _cargarUsuarios() async {
     setState(() => _isLoading = true);
     try {
       final headers = await _getHeaders();
-      final res = await http.get(Uri.parse('$_baseUrl/api/v1/usuarios/'), headers: headers);
+      final res = await _client.get(Uri.parse('$_baseUrl/api/v1/usuarios/'), headers: headers);
       if (res.statusCode == 200) {
         setState(() => _usuarios = jsonDecode(res.body));
       }
@@ -339,7 +440,7 @@ class _RolesPermisosModuleState extends State<RolesPermisosModule> {
   Future<void> _cargarRoles() async {
     try {
       final headers = await _getHeaders();
-      final res = await http.get(Uri.parse('$_baseUrl/api/v1/roles/'), headers: headers);
+      final res = await _client.get(Uri.parse('$_baseUrl/api/v1/roles/'), headers: headers);
       if (res.statusCode == 200) {
         _rolesDisponibles = jsonDecode(res.body);
       }
@@ -409,7 +510,7 @@ class _RolesPermisosModuleState extends State<RolesPermisosModule> {
                 setState(() => _isLoading = true);
                 try {
                   final headers = await _getHeaders();
-                  
+
                   final adminRolId = _findRolId('administrador');
                   final sellerRolId = _findRolId('vendedor');
                   final partnerRolId = _findRolId('socio');
@@ -420,7 +521,7 @@ class _RolesPermisosModuleState extends State<RolesPermisosModule> {
 
                   // 1. Administrador
                   if (isAdmin && !wasAdmin && adminRolId != null) {
-                    await http.post(
+                    await _client.post(
                       Uri.parse('$_baseUrl/api/v1/roles/asignar'),
                       headers: headers,
                       body: jsonEncode({'id_usuario': user['id_usuario'], 'id_rol': adminRolId}),
@@ -428,13 +529,13 @@ class _RolesPermisosModuleState extends State<RolesPermisosModule> {
                   } else if (!isAdmin && wasAdmin) {
                     final urId = _findUsuarioRolId(userRoles, 'administrador');
                     if (urId != null) {
-                      await http.delete(Uri.parse('$_baseUrl/api/v1/roles/remover/$urId'), headers: headers);
+                      await _client.delete(Uri.parse('$_baseUrl/api/v1/roles/remover/$urId'), headers: headers);
                     }
                   }
 
                   // 2. Vendedor
                   if (isSeller && !wasSeller && sellerRolId != null) {
-                    await http.post(
+                    await _client.post(
                       Uri.parse('$_baseUrl/api/v1/roles/asignar'),
                       headers: headers,
                       body: jsonEncode({'id_usuario': user['id_usuario'], 'id_rol': sellerRolId}),
@@ -442,13 +543,13 @@ class _RolesPermisosModuleState extends State<RolesPermisosModule> {
                   } else if (!isSeller && wasSeller) {
                     final urId = _findUsuarioRolId(userRoles, 'vendedor');
                     if (urId != null) {
-                      await http.delete(Uri.parse('$_baseUrl/api/v1/roles/remover/$urId'), headers: headers);
+                      await _client.delete(Uri.parse('$_baseUrl/api/v1/roles/remover/$urId'), headers: headers);
                     }
                   }
 
                   // 3. Socio
                   if (isPartner && !wasPartner && partnerRolId != null) {
-                    await http.post(
+                    await _client.post(
                       Uri.parse('$_baseUrl/api/v1/roles/asignar'),
                       headers: headers,
                       body: jsonEncode({'id_usuario': user['id_usuario'], 'id_rol': partnerRolId}),
@@ -456,11 +557,11 @@ class _RolesPermisosModuleState extends State<RolesPermisosModule> {
                   } else if (!isPartner && wasPartner) {
                     final urId = _findUsuarioRolId(userRoles, 'socio');
                     if (urId != null) {
-                      await http.delete(Uri.parse('$_baseUrl/api/v1/roles/remover/$urId'), headers: headers);
+                      await _client.delete(Uri.parse('$_baseUrl/api/v1/roles/remover/$urId'), headers: headers);
                     }
                   }
 
-                  AppDialog.show(context, title: 'Éxito', message: 'Roles actualizados correctamente', type: DialogType.success);
+                  if (!mounted) return; AppDialog.show(context, title: 'Éxito', message: 'Roles actualizados correctamente', type: DialogType.success);
                   _cargarUsuarios();
                 } catch (e) {
                   // ignore
@@ -479,17 +580,44 @@ class _RolesPermisosModuleState extends State<RolesPermisosModule> {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final filteredUsuarios = filterUsuarios(_usuarios, _searchCtrl.text, _filtroRol);
+
     return Scaffold(
       backgroundColor: Colors.transparent,
       body: _isLoading
           ? const Center(child: CircularProgressIndicator())
-          : ListView.builder(
-              padding: const EdgeInsets.all(16),
-              itemCount: _usuarios.length,
-              itemBuilder: (_, i) {
-                final u = _usuarios[i];
-                final List<dynamic> roles = u['roles'] ?? [];
-                final rolesStr = roles.map((r) => r['rol']?['nombre'] ?? '').join(', ');
+          : Column(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.all(16.0),
+                  child: ModuleSearchFilterBar(
+                    searchController: _searchCtrl,
+                    searchHint: 'Buscar por nombres o username...',
+                    onSearchChanged: (_) => setState(() {}),
+                    onClearSearch: () {
+                      _searchCtrl.clear();
+                      setState(() {});
+                    },
+                    filterLabel: 'Rol actual',
+                    selectedFilter: _filtroRol,
+                    filterOptions: const ['Todos', 'Administrador', 'Vendedor', 'Socio'],
+                    onFilterChanged: (val) {
+                      if (val != null) setState(() => _filtroRol = val);
+                    },
+                  ),
+                ),
+                Expanded(
+                  child: filteredUsuarios.isEmpty
+                      ? const Center(child: Text('No se encontraron usuarios con los filtros seleccionados.'))
+                      : ListView.builder(
+                          padding: const EdgeInsets.symmetric(horizontal: 16),
+                          itemCount: filteredUsuarios.length,
+                          itemBuilder: (_, i) {
+                            final u = filteredUsuarios[i] as Map<String, dynamic>;
+                            final rolesStr = getActiveRoles(u as Map<String, dynamic>?).join(', ');
+                            final persona = u['persona'] ?? {};
+                            final nombrePersona = '${persona['nombres'] ?? ''} ${persona['apellidos'] ?? ''}'.trim();
+                            final displaySubtitle = '${nombrePersona.isNotEmpty ? '$nombrePersona\n' : ''}Roles activos: ${rolesStr.isEmpty ? "Ninguno" : rolesStr}';
                 return Card(
                   color: isDark ? Colors.white.withOpacity(0.04) : Colors.white,
                   margin: const EdgeInsets.only(bottom: 12),
@@ -497,7 +625,7 @@ class _RolesPermisosModuleState extends State<RolesPermisosModule> {
                   child: ListTile(
                     leading: const CircleAvatar(backgroundColor: Color(0xFF10B981), child: Icon(Icons.shield_outlined, color: Colors.white)),
                     title: Text('${u['username']}', style: const TextStyle(fontWeight: FontWeight.bold)),
-                    subtitle: Text('Roles actuales: ${rolesStr.isEmpty ? "Ninguno" : rolesStr}'),
+                    subtitle: Text(displaySubtitle),
                     trailing: IconButton(
                       icon: const Icon(Icons.edit, color: Color(0xFF0284C7)),
                       onPressed: () => _asignarRolDialog(u),
@@ -505,6 +633,9 @@ class _RolesPermisosModuleState extends State<RolesPermisosModule> {
                   ),
                 );
               },
+            ),
+                ),
+              ],
             ),
     );
   }
@@ -514,7 +645,8 @@ class _RolesPermisosModuleState extends State<RolesPermisosModule> {
 // 3. MÓDULO INVENTARIO (PRODUCTOS ACUÍCOLAS)
 // ════════════════════════════════════════════════════════════════
 class InventarioModule extends StatefulWidget {
-  const InventarioModule({super.key});
+  final http.Client? httpClient;
+  const InventarioModule({super.key, this.httpClient});
 
   @override
   State<InventarioModule> createState() => _InventarioModuleState();
@@ -527,11 +659,28 @@ class _InventarioModuleState extends State<InventarioModule> {
 
   static const List<String> _allowedExtensions = ['jpg', 'jpeg', 'png', 'webp'];
 
+  late http.Client _client;
+  bool _ownsClient = false;
+
+  final _searchCtrl = TextEditingController();
+  String _filtroTipo = 'Todos';
+
   @override
   void initState() {
     super.initState();
+    _ownsClient = widget.httpClient == null;
+    _client = widget.httpClient ?? http.Client();
     _cargarProductos();
     _checkPermissions();
+  }
+
+  @override
+  void dispose() {
+    if (_ownsClient) {
+      _client.close();
+    }
+    _searchCtrl.dispose();
+    super.dispose();
   }
 
   Future<void> _checkPermissions() async {
@@ -547,7 +696,10 @@ class _InventarioModuleState extends State<InventarioModule> {
     setState(() => _isLoading = true);
     try {
       final headers = await _getHeaders();
-      final res = await http.get(Uri.parse('$_baseUrl/api/v1/productos/'), headers: headers);
+      final uri = Uri.parse('$_baseUrl/api/v1/productos/').replace(
+        queryParameters: _filtroTipo == 'Todos' ? null : {'tipo': _filtroTipo.toLowerCase()},
+      );
+      final res = await _client.get(uri, headers: headers);
       if (res.statusCode == 200) {
         if (mounted) setState(() => _productos = jsonDecode(res.body));
       }
@@ -950,21 +1102,52 @@ class _InventarioModuleState extends State<InventarioModule> {
 
   @override
   Widget build(BuildContext context) {
+    final filteredProductos = filterProductos(_productos, _searchCtrl.text);
+
     return Scaffold(
       backgroundColor: Colors.transparent,
       body: _isLoading
           ? const Center(child: CircularProgressIndicator())
-          : ListView.builder(
-              padding: const EdgeInsets.all(16),
-              itemCount: _productos.length,
-              itemBuilder: (_, i) {
-                final p = _productos[i];
+          : Column(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.all(16.0),
+                  child: ModuleSearchFilterBar(
+                    searchController: _searchCtrl,
+                    searchHint: 'Buscar producto por nombre...',
+                    onSearchChanged: (_) => setState(() {}),
+                    onClearSearch: () {
+                      _searchCtrl.clear();
+                      setState(() {});
+                    },
+                    filterLabel: 'Tipo de producto',
+                    selectedFilter: _filtroTipo,
+                    filterOptions: const ['Todos', 'Balanceado', 'Insumo', 'Medicamento', 'Equipo'],
+                    onFilterChanged: (val) {
+                      if (val != null && val != _filtroTipo) {
+                        setState(() => _filtroTipo = val);
+                        _cargarProductos();
+                      }
+                    },
+                  ),
+                ),
+                Expanded(
+                  child: filteredProductos.isEmpty
+                      ? const Center(child: Text('No se encontraron productos.'))
+                      : ListView.builder(
+                          padding: const EdgeInsets.symmetric(horizontal: 16),
+                          itemCount: filteredProductos.length,
+                          itemBuilder: (_, i) {
+                            final p = filteredProductos[i] as Map<String, dynamic>;
                 return ProductInventoryCard(
-                  product: p is Map<String, dynamic> ? p : <String, dynamic>{},
+                  product: p,
                   canManage: _canManage,
                   onEdit: () => _editarProductoDialog(p),
                 );
               },
+            ),
+                ),
+              ],
             ),
       floatingActionButton: _canManage
           ? FloatingActionButton(
@@ -1087,11 +1270,11 @@ class _ProveedoresModuleState extends State<ProveedoresModule> {
             ElevatedButton(
               onPressed: () async {
                 if (razonSocialCtrl.text.isEmpty) {
-                  AppDialog.show(context, title: 'Campos vacíos', message: 'La Razón Social es requerida.', type: DialogType.error);
+                  if (!mounted) return; AppDialog.show(context, title: 'Campos vacíos', message: 'La Razón Social es requerida.', type: DialogType.error);
                   return;
                 }
                 if (selectedTipo == 'natural' && (nombresCtrl.text.isEmpty || apellidosCtrl.text.isEmpty)) {
-                  AppDialog.show(context, title: 'Campos vacíos', message: 'Nombres y Apellidos son requeridos para personas naturales.', type: DialogType.error);
+                  if (!mounted) return; AppDialog.show(context, title: 'Campos vacíos', message: 'Nombres y Apellidos son requeridos para personas naturales.', type: DialogType.error);
                   return;
                 }
                 Navigator.pop(ctx);
@@ -1099,7 +1282,7 @@ class _ProveedoresModuleState extends State<ProveedoresModule> {
                 try {
                   final headers = await _getHeaders();
                   final endpoint = selectedTipo == 'natural' ? 'natural' : 'juridico';
-                  
+
                   final body = {
                     'razon_social': razonSocialCtrl.text.trim(),
                     'correo': correoCtrl.text.trim().isEmpty ? null : correoCtrl.text.trim(),
@@ -1125,11 +1308,11 @@ class _ProveedoresModuleState extends State<ProveedoresModule> {
                   );
 
                   if (res.statusCode == 201) {
-                    AppDialog.show(context, title: 'Éxito', message: 'Proveedor creado correctamente', type: DialogType.success);
+                    if (!mounted) return; AppDialog.show(context, title: 'Éxito', message: 'Proveedor creado correctamente', type: DialogType.success);
                     _cargarProveedores();
                   } else {
                     final err = jsonDecode(res.body)['detail'];
-                    AppDialog.show(context, title: 'Error', message: err ?? 'No se pudo crear', type: DialogType.error);
+                    if (!mounted) return; AppDialog.show(context, title: 'Error', message: err ?? 'No se pudo crear', type: DialogType.error);
                   }
                 } catch (e) {
                   // ignore
@@ -1205,7 +1388,7 @@ class _ProveedoresModuleState extends State<ProveedoresModule> {
             ElevatedButton(
               onPressed: () async {
                 if (razonSocialCtrl.text.isEmpty) {
-                  AppDialog.show(context, title: 'Campos vacíos', message: 'La Razón Social es requerida.', type: DialogType.error);
+                  if (!mounted) return; AppDialog.show(context, title: 'Campos vacíos', message: 'La Razón Social es requerida.', type: DialogType.error);
                   return;
                 }
                 Navigator.pop(ctx);
@@ -1237,11 +1420,11 @@ class _ProveedoresModuleState extends State<ProveedoresModule> {
                   );
 
                   if (res.statusCode == 200) {
-                    AppDialog.show(context, title: 'Éxito', message: 'Proveedor actualizado correctamente', type: DialogType.success);
+                    if (!mounted) return; AppDialog.show(context, title: 'Éxito', message: 'Proveedor actualizado correctamente', type: DialogType.success);
                     _cargarProveedores();
                   } else {
                     final err = jsonDecode(res.body)['detail'];
-                    AppDialog.show(context, title: 'Error', message: err ?? 'No se pudo actualizar', type: DialogType.error);
+                    if (!mounted) return; AppDialog.show(context, title: 'Error', message: err ?? 'No se pudo actualizar', type: DialogType.error);
                   }
                 } catch (e) {
                   // ignore
@@ -1377,7 +1560,7 @@ class _PedidosModuleState extends State<PedidosModule> {
 
   Future<void> _crearPedido() async {
     if (_carrito.isEmpty) {
-      AppDialog.show(context,
+      if (!mounted) return; AppDialog.show(context,
           title: 'Carrito Vacío',
           message: 'Por favor añada al menos un producto.',
           type: DialogType.error);
@@ -1402,7 +1585,7 @@ class _PedidosModuleState extends State<PedidosModule> {
       if (!mounted) return;
 
       if (res.statusCode == 201) {
-        AppDialog.show(context,
+        if (!mounted) return; AppDialog.show(context,
             title: 'Éxito',
             message: 'Pedido creado exitosamente en estado Borrador.',
             type: DialogType.success);
@@ -1412,7 +1595,7 @@ class _PedidosModuleState extends State<PedidosModule> {
         });
       } else {
         final err = jsonDecode(res.body)['detail'];
-        AppDialog.show(context,
+        if (!mounted) return; AppDialog.show(context,
             title: 'Error',
             message: err ?? 'No se pudo crear el pedido.',
             type: DialogType.error);
@@ -1748,7 +1931,7 @@ class _VentasModuleState extends State<VentasModule> {
               onPressed: () async {
                 final recibido = double.tryParse(amountCtrl.text) ?? 0.0;
                 if (recibido < double.parse(pedido['total'].toString())) {
-                  AppDialog.show(context,
+                  if (!mounted) return; AppDialog.show(context,
                       title: 'Monto insuficiente',
                       message:
                           'El monto pagado debe ser mayor o igual al total.',
@@ -1781,7 +1964,7 @@ class _VentasModuleState extends State<VentasModule> {
                     }
                   } else {
                     final err = jsonDecode(res.body)['detail'];
-                    AppDialog.show(context,
+                    if (!mounted) return; AppDialog.show(context,
                         title: 'Error de Cobro',
                         message: err ?? 'No se pudo registrar la venta.',
                         type: DialogType.error);
@@ -1967,7 +2150,7 @@ class _ReportesModuleState extends State<ReportesModule> {
     setState(() => _isLoading = true);
     try {
       final headers = await _getHeaders();
-      
+
       // Ventas
       final resV = await http.get(Uri.parse('$_baseUrl/api/v1/ventas/'), headers: headers);
       if (resV.statusCode == 200) {
@@ -2014,7 +2197,7 @@ class _ReportesModuleState extends State<ReportesModule> {
                   const SizedBox(height: 12),
                   Text('Resumen Comercial', style: GoogleFonts.inter(fontWeight: FontWeight.bold, fontSize: 18)),
                   const SizedBox(height: 16),
-                  
+
                   // Fila 1 KPIs
                   Row(
                     children: [
@@ -2056,10 +2239,10 @@ class _ReportesModuleState extends State<ReportesModule> {
                     ],
                   ),
                   const SizedBox(height: 24),
-                  
+
                   Text('Últimas Transacciones', style: GoogleFonts.inter(fontWeight: FontWeight.bold, fontSize: 16)),
                   const SizedBox(height: 12),
-                  
+
                   Expanded(
                     child: _ventas.isEmpty
                         ? const Center(child: Text('No hay ventas registradas.'))
