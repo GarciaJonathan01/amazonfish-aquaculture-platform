@@ -37,6 +37,16 @@ void main() {
   group('Pedidos Filters Integration Tests', () {
     late MockHttpPedidosClient client;
 
+    void configureView(
+      WidgetTester tester, {
+      Size size = const Size(400, 3000),
+    }) {
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+    }
+
     final mockProductos = [
       {
         'id_producto': 'prod1',
@@ -68,6 +78,11 @@ void main() {
       SharedPreferences.setMockInitialValues({});
       client = MockHttpPedidosClient({
         '/api/v1/productos/': mockProductos,
+        '/api/v1/configuracion/descuento-volumen': {
+          'cantidad_umbral': 30,
+          'porcentaje_descuento': 5.0,
+          'activo': true,
+        },
       });
     });
 
@@ -80,11 +95,20 @@ void main() {
     }
 
     testWidgets('Pedidos: barra de busqueda, filtro por tipo y sin peticiones extras', (tester) async {
+      configureView(tester);
+
       await tester.pumpWidget(createPedidosModule());
       await tester.pumpAndSettle();
 
-      // Debe haber solo 1 peticion inicial a productos
-      expect(client.requestedUrls.length, 1);
+      // Debe haber 2 peticiones iniciales (productos y configuracion descuento)
+      expect(client.requestedUrls.length, 2);
+      expect(
+        client.requestedUrls.map((url) => Uri.parse(url).path),
+        containsAll(<String>[
+          '/api/v1/productos/',
+          '/api/v1/configuracion/descuento-volumen',
+        ]),
+      );
       
       // Muestra todos los productos inicialmente
       expect(find.text('Balanceado Inicial'), findsOneWidget);
@@ -122,10 +146,11 @@ void main() {
       expect(find.text('No se encontraron productos.'), findsOneWidget);
       
       // No debe haber mas peticiones despues de la inicial
-      expect(client.requestedUrls.length, 1);
+      expect(client.requestedUrls.length, 2);
     });
 
     testWidgets('Pedidos: carrito conserva cantidades al cambiar de tipo', (tester) async {
+      configureView(tester);
       await tester.pumpWidget(createPedidosModule());
       await tester.pumpAndSettle();
 
@@ -163,6 +188,8 @@ void main() {
     });
 
     testWidgets('Pedidos: limites de stock funcionan independientemente', (tester) async {
+      configureView(tester);
+
       await tester.pumpWidget(createPedidosModule());
       await tester.pumpAndSettle();
 
@@ -171,13 +198,11 @@ void main() {
     });
 
     testWidgets('Pedidos: layout responsivo en pantallas angostas (320px) sin overflow', (tester) async {
-      tester.view.physicalSize = const Size(320, 800);
-      tester.view.devicePixelRatio = 1.0;
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
+      configureView(tester, size: const Size(320, 800));
 
       await tester.pumpWidget(createPedidosModule());
       await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
 
       // Debe mostrarse Balanceado Inicial sin overflow
       expect(find.text('Balanceado Inicial'), findsOneWidget);
@@ -188,6 +213,7 @@ void main() {
       
       // Interaccionar con cantidad
       final addButtons = find.byIcon(Icons.add_circle_outline);
+      await tester.ensureVisible(addButtons.first);
       await tester.tap(addButtons.first);
       await tester.pumpAndSettle();
       
@@ -196,10 +222,7 @@ void main() {
     });
 
     testWidgets('Pedidos: nombres largos hacen wrap sin truncar y sin tapar controles', (tester) async {
-      tester.view.physicalSize = const Size(320, 800);
-      tester.view.devicePixelRatio = 1.0;
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
+      configureView(tester, size: const Size(320, 800));
 
       final mockProductosLargos = [
         {
@@ -214,6 +237,11 @@ void main() {
 
       final clientLargo = MockHttpPedidosClient({
         '/api/v1/productos/': mockProductosLargos,
+        '/api/v1/configuracion/descuento-volumen': {
+          'cantidad_umbral': 30,
+          'porcentaje_descuento': 5.0,
+          'activo': true,
+        },
       });
 
       await tester.pumpWidget(MaterialApp(
@@ -226,6 +254,7 @@ void main() {
       
       // Interactuar
       final addButtons = find.byIcon(Icons.add_circle_outline);
+      await tester.ensureVisible(addButtons.first);
       await tester.tap(addButtons.first);
       await tester.pumpAndSettle();
       
