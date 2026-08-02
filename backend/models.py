@@ -7,7 +7,7 @@ import uuid
 from datetime import datetime
 from sqlalchemy import (
     Column, String, Boolean, DateTime, ForeignKey,
-    Numeric, Text, Integer, UniqueConstraint, TypeDecorator,
+    Numeric, Text, Integer, UniqueConstraint, TypeDecorator, CheckConstraint
 )
 from sqlalchemy.dialects.postgresql import UUID as PG_UUID
 from sqlalchemy.orm import relationship
@@ -261,6 +261,25 @@ class EquipoAcuicola(ProductoAcuicola):
 # MÓDULO DOMINIO: PEDIDOS Y VENTAS (Flujo Comercial)
 # ════════════════════════════════════════════════════════════════
 
+class ConfiguracionDescuentoVolumen(Base):
+    """
+    Configuración global (singleton) de la política de descuento por volumen.
+    """
+    __tablename__ = "configuracion_descuento_volumen"
+
+    id_configuracion = Column(Integer, primary_key=True, default=1)
+    cantidad_umbral = Column(Integer, nullable=False, default=30)
+    porcentaje_descuento = Column(Numeric(5, 2), nullable=False, default=5.00)
+    activo = Column(Boolean, nullable=False, default=True)
+    fecha_actualizacion = Column(DateTime, default=datetime.utcnow)
+
+    __table_args__ = (
+        CheckConstraint("id_configuracion = 1", name="chk_id_configuracion_singleton"),
+        CheckConstraint("cantidad_umbral >= 0", name="chk_cantidad_umbral"),
+        CheckConstraint("porcentaje_descuento >= 0 AND porcentaje_descuento <= 100", name="chk_porcentaje_descuento"),
+    )
+
+
 class Pedido(Base):
     """
     Entidad Pedido – almacena el estado (borrador, pagado, cancelado),
@@ -275,6 +294,10 @@ class Pedido(Base):
     subtotal = Column(Numeric(10, 2), nullable=False, default=0.0)
     descuento = Column(Numeric(10, 2), nullable=False, default=0.0)
     total = Column(Numeric(10, 2), nullable=False, default=0.0)
+
+    # Nuevos campos para auditoría de la política de descuento por volumen (nullable para históricos)
+    cantidad_total = Column(Numeric(10, 2), nullable=True)
+    porcentaje_descuento_aplicado = Column(Numeric(5, 2), nullable=True)
 
     usuario = relationship("Usuario")
     detalles = relationship("DetallePedido", back_populates="pedido", cascade="all, delete-orphan")

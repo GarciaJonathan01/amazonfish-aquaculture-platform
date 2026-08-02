@@ -265,6 +265,24 @@ class ProductoResponse(ProductoBase):
 
 
 # ════════════════════════════════════════════════════════════════
+# CONFIGURACIÓN (Descuento por Volumen)
+# ════════════════════════════════════════════════════════════════
+
+class ConfiguracionDescuentoResponse(BaseModel):
+    id_configuracion: int
+    cantidad_umbral: float
+    porcentaje_descuento: float
+    activo: bool
+    fecha_actualizacion: datetime
+
+    model_config = {"from_attributes": True}
+
+
+class ConfiguracionDescuentoUpdate(BaseModel):
+    porcentaje_descuento: float
+
+
+# ════════════════════════════════════════════════════════════════
 # PEDIDOS Y VENTAS (Flujo Comercial)
 # ════════════════════════════════════════════════════════════════
 
@@ -275,8 +293,9 @@ class DetallePedidoCreate(BaseModel):
 
 class PedidoCreate(BaseModel):
     id_usuario: Optional[UUID_STR] = None
-    descuento: float = 0.0
     detalles: List[DetallePedidoCreate]
+
+    model_config = {"extra": "forbid"}
 
 
 class VentaCreate(BaseModel):
@@ -304,6 +323,8 @@ class PedidoResponse(BaseModel):
     subtotal: float
     descuento: float
     total: float
+    cantidad_total: Optional[float] = None
+    porcentaje_descuento_aplicado: Optional[float] = None
     detalles: List[DetallePedidoResponse] = []
 
     model_config = {"from_attributes": True}

@@ -18,7 +18,6 @@ def test_crear_pedido_exitoso(client, db, auth_headers):
 
     # 2. Hacer request de creación de pedido
     payload = {
-        "descuento": 5.0,
         "detalles": [
             {"id_producto": prod.id_producto, "cantidad": 2}
         ]
@@ -28,8 +27,8 @@ def test_crear_pedido_exitoso(client, db, auth_headers):
     data = resp.json()
     assert data["estado"] == "borrador"
     assert data["subtotal"] == 31.0  # 15.5 * 2
-    assert data["descuento"] == 5.0
-    assert data["total"] == 26.0     # 31.0 - 5.0
+    assert data["descuento"] == 0.0
+    assert data["total"] == 31.0     # 31.0 - 0.0
     assert len(data["detalles"]) == 1
 
 def test_listar_pedidos(client, db, auth_headers):
@@ -73,7 +72,6 @@ def test_actualizar_pedido_borrador(client, db, auth_headers):
 
     # 2. Actualizar el pedido
     payload = {
-        "descuento": 2.0,
         "detalles": [
             {"id_producto": prod.id_producto, "cantidad": 4}
         ]
@@ -82,7 +80,7 @@ def test_actualizar_pedido_borrador(client, db, auth_headers):
     assert resp.status_code == 200
     data = resp.json()
     assert data["subtotal"] == 40.0
-    assert data["total"] == 38.0
+    assert data["total"] == 40.0
 
 def test_cancelar_pedido_borrador(client, db, auth_headers):
     ped = Pedido(
@@ -103,7 +101,6 @@ def test_cancelar_pedido_borrador(client, db, auth_headers):
 
 def test_crear_pedido_sin_detalles(client, auth_headers):
     payload = {
-        "descuento": 0.0,
         "detalles": []
     }
     resp = client.post("/api/v1/pedidos/", json=payload, headers=auth_headers)
@@ -123,7 +120,6 @@ def test_crear_pedido_cantidad_invalida(client, db, auth_headers):
     db.commit()
 
     payload = {
-        "descuento": 0.0,
         "detalles": [
             {"id_producto": prod.id_producto, "cantidad": -2.0}
         ]
@@ -134,7 +130,6 @@ def test_crear_pedido_cantidad_invalida(client, db, auth_headers):
 
 def test_crear_pedido_producto_inexistente(client, auth_headers):
     payload = {
-        "descuento": 0.0,
         "detalles": [
             {"id_producto": "00000000-0000-0000-0000-000000000000", "cantidad": 2.0}
         ]
@@ -145,7 +140,6 @@ def test_crear_pedido_producto_inexistente(client, auth_headers):
 
 def test_actualizar_pedido_no_encontrado(client, auth_headers):
     payload = {
-        "descuento": 0.0,
         "detalles": []
     }
     resp = client.put("/api/v1/pedidos/00000000-0000-0000-0000-000000000000", json=payload, headers=auth_headers)
@@ -162,7 +156,6 @@ def test_actualizar_pedido_no_borrador(client, db, auth_headers):
     db.commit()
 
     payload = {
-        "descuento": 0.0,
         "detalles": []
     }
     resp = client.put(f"/api/v1/pedidos/{ped.id_pedido}", json=payload, headers=auth_headers)

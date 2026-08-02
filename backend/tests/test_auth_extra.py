@@ -83,7 +83,7 @@ def test_recuperacion_contrasena_exitosa(client, db):
     p = Persona(
         nombres="Rec",
         apellidos="User",
-        identificacion="8888888888",
+        identificacion="8888888881",
         correo="rec@test.com"
     )
     db.add(p)
@@ -98,7 +98,7 @@ def test_recuperacion_contrasena_exitosa(client, db):
 
     payload = {
         "username": "rec_user",
-        "identificacion": "8888888888",
+        "identificacion": "8888888881",
         "correo": "rec@test.com",
         "new_password": "newpassword123"
     }
@@ -122,7 +122,7 @@ def test_recuperacion_contrasena_datos_mismatch(client, db):
     p = Persona(
         nombres="Rec2",
         apellidos="User",
-        identificacion="7777777777",
+        identificacion="7777777771",
         correo="rec2@test.com"
     )
     db.add(p)
@@ -137,7 +137,7 @@ def test_recuperacion_contrasena_datos_mismatch(client, db):
 
     payload = {
         "username": "rec_user2",
-        "identificacion": "7777777777",
+        "identificacion": "7777777771",
         "correo": "incorrecto@test.com", # Correo incorrecto
         "new_password": "newpassword123"
     }
