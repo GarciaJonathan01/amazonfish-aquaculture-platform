@@ -106,7 +106,22 @@ class _LoginScreenState extends State<LoginScreen> with TickerProviderStateMixin
       );
 
       if (!mounted) return;
-      
+
+      final hasSupportedRole = roles.any(
+        const {'administrador', 'vendedor', 'socio'}.contains,
+      );
+      if (!hasSupportedRole) {
+        await _authService.logout();
+        if (!mounted) return;
+        await AppDialog.show(
+          context,
+          title: 'Acceso no disponible',
+          message: 'Tu usuario no tiene un rol activo. Contacta al administrador.',
+          type: DialogType.error,
+        );
+        return;
+      }
+
       // Mostrar modal de éxito
       await AppDialog.show(
         context,
@@ -212,8 +227,10 @@ class _LoginScreenState extends State<LoginScreen> with TickerProviderStateMixin
       screen = const AdminScreen();
     } else if (roles.contains('vendedor')) {
       screen = const VendedorScreen();
-    } else {
+    } else if (roles.contains('socio')) {
       screen = const SocioScreen();
+    } else {
+      return;
     }
     Navigator.pushReplacement(
       context,

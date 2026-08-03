@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:amazonfish/screens/login_screen.dart';
 import 'package:amazonfish/screens/modules_screens.dart';
+import 'package:amazonfish/screens/admin_screen.dart';
 import 'package:amazonfish/services/auth_service.dart';
 import 'package:amazonfish/utils/password_policy.dart';
 import 'package:flutter/material.dart';
@@ -10,16 +11,26 @@ import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
 class _FakeAuthService extends AuthService {
+  _FakeAuthService({this.roles = const ['socio']});
+
+  final List<String> roles;
   int loginCalls = 0;
   int registerCalls = 0;
   int recoveryCalls = 0;
+  int logoutCalls = 0;
   String? submittedPassword;
 
   @override
   Future<List<String>> login(String username, String password) async {
     loginCalls++;
     submittedPassword = password;
-    return const [];
+    return roles;
+  }
+
+  @override
+  Future<void> logout() async {
+    logoutCalls++;
+    await super.logout();
   }
 
   @override
@@ -245,6 +256,70 @@ void main() {
     await tester.pump();
     expect(service.loginCalls, 1);
     expect(service.submittedPassword, 'old');
+  });
+
+  for (final entry in <String, Type>{
+    'administrador': AdminScreen,
+    'vendedor': VendedorScreen,
+    'socio': SocioScreen,
+  }.entries) {
+    testWidgets('${entry.key} abre su pantalla explícita', (tester) async {
+      final service = _FakeAuthService(roles: [entry.key]);
+      await tester.pumpWidget(_loginApp(service));
+      await tester.pumpAndSettle();
+      final fields = find.byType(TextFormField);
+      await tester.enterText(fields.at(0), 'usuario');
+      await tester.enterText(fields.at(1), 'password-histórica');
+      await tester.tap(find.text('Iniciar Sesión'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 600));
+      expect(find.text('Sesión iniciada correctamente.'), findsOneWidget);
+      await tester.tap(find.text('Cerrar'));
+      await tester.pumpAndSettle();
+      expect(find.byType(entry.value), findsOneWidget);
+    });
+  }
+
+  testWidgets('prioridad de múltiples roles sigue admin, vendedor, socio',
+      (tester) async {
+    final service = _FakeAuthService(
+      roles: const ['socio', 'vendedor', 'administrador'],
+    );
+    await tester.pumpWidget(_loginApp(service));
+    await tester.pumpAndSettle();
+    final fields = find.byType(TextFormField);
+    await tester.enterText(fields.at(0), 'usuario');
+    await tester.enterText(fields.at(1), 'histórica');
+    await tester.tap(find.text('Iniciar Sesión'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 600));
+    await tester.tap(find.text('Cerrar'));
+    await tester.pumpAndSettle();
+    expect(find.byType(AdminScreen), findsOneWidget);
+  });
+
+  testWidgets('usuario sin rol no navega y limpia la sesión', (tester) async {
+    final service = _FakeAuthService(roles: const []);
+    await tester.pumpWidget(_loginApp(service));
+    await tester.pumpAndSettle();
+    final fields = find.byType(TextFormField);
+    await tester.enterText(fields.at(0), 'sin_rol');
+    await tester.enterText(fields.at(1), 'histórica');
+    await tester.tap(find.text('Iniciar Sesión'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 600));
+
+    expect(
+      find.text('Tu usuario no tiene un rol activo. Contacta al administrador.'),
+      findsOneWidget,
+    );
+    expect(find.byType(SocioScreen), findsNothing);
+    expect(service.logoutCalls, 1);
+    final preferences = await SharedPreferences.getInstance();
+    expect(preferences.getString('af_token'), isNull);
+    expect(preferences.getStringList('af_roles'), isNull);
+    await tester.tap(find.text('Cerrar'));
+    await tester.pumpAndSettle();
   });
 
   testWidgets('creación administrativa valida localmente antes del POST',

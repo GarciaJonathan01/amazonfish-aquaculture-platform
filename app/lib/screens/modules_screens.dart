@@ -32,6 +32,19 @@ Future<Map<String, String>> _getHeaders() async {
   };
 }
 
+String _responseDetail(http.Response response, String fallback) {
+  try {
+    final decoded = jsonDecode(response.body);
+    if (decoded is Map<String, dynamic>) {
+      final detail = decoded['detail'];
+      if (detail is String && detail.trim().isNotEmpty) return detail;
+    }
+  } catch (_) {
+    // La respuesta puede no ser JSON; se usa un mensaje controlado.
+  }
+  return fallback;
+}
+
 // ════════════════════════════════════════════════════════════════
 // 1. MÓDULO PERSONAS Y USUARIOS
 // ════════════════════════════════════════════════════════════════
@@ -170,7 +183,7 @@ class _PersonasUsuariosModuleState extends State<PersonasUsuariosModule> with Si
     );
   }
 
-  void _crearUsuarioDialog() {
+  Future<void> _crearUsuarioDialog() async {
     if (_personas.isEmpty) {
       if (!mounted) return; AppDialog.show(context, title: 'Sin personas', message: 'Primero cree una persona para asociarle un usuario', type: DialogType.error);
       return;
@@ -179,88 +192,140 @@ class _PersonasUsuariosModuleState extends State<PersonasUsuariosModule> with Si
     final userCtrl = TextEditingController();
     final passCtrl = TextEditingController();
     final formKey = GlobalKey<FormState>();
+    bool isSaving = false;
+    String? saveError;
 
-    showDialog(
+    await showDialog<void>(
       context: context,
       builder: (ctx) {
         final isDark = Theme.of(ctx).brightness == Brightness.dark;
-        return AlertDialog(
-          title: Text('Nuevo Usuario', style: GoogleFonts.inter(fontWeight: FontWeight.bold)),
-          backgroundColor: isDark ? const Color(0xFF1E293B) : Colors.white,
-          content: StatefulBuilder(
-            builder: (context, setDialogState) {
-              return Form(
-                key: formKey,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    DropdownButtonFormField<String>(
-                      value: selectedPersonaId,
-                      decoration: const InputDecoration(labelText: 'Persona Asociada'),
-                      items: _personas.map<DropdownMenuItem<String>>((p) {
-                        return DropdownMenuItem<String>(
-                          value: p['id_persona'],
-                          child: Text('${p['nombres']} ${p['apellidos']}', overflow: TextOverflow.ellipsis),
-                        );
-                      }).toList(),
-                      onChanged: (val) => setDialogState(() => selectedPersonaId = val),
-                      validator: (value) => value == null ? 'Seleccione una persona' : null,
-                    ),
-                    TextFormField(
-                      controller: userCtrl,
-                      decoration: const InputDecoration(labelText: 'Username'),
-                      validator: (value) => value == null || value.trim().isEmpty
-                          ? 'Ingrese un username'
-                          : null,
-                    ),
-                    TextFormField(
-                      controller: passCtrl,
-                      obscureText: true,
-                      decoration: const InputDecoration(
-                        labelText: 'Contraseña',
-                        helperText: passwordPolicyHelp,
+        return StatefulBuilder(
+          builder: (dialogContext, setDialogState) => AlertDialog(
+            insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+            title: Text('Nuevo Usuario', style: GoogleFonts.inter(fontWeight: FontWeight.bold)),
+            backgroundColor: isDark ? const Color(0xFF1E293B) : Colors.white,
+            content: SizedBox(
+              width: math.min(420, MediaQuery.sizeOf(ctx).width - 64),
+              child: SingleChildScrollView(
+                padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(ctx).bottom > 0 ? 8 : 0),
+                child: Form(
+                  key: formKey,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      DropdownButtonFormField<String>(
+                        value: selectedPersonaId,
+                        isExpanded: true,
+                        decoration: const InputDecoration(labelText: 'Persona Asociada'),
+                        selectedItemBuilder: (_) => _personas.map<Widget>((p) {
+                          return Align(
+                            alignment: Alignment.centerLeft,
+                            child: Text(
+                              '${p['nombres']} ${p['apellidos']}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          );
+                        }).toList(),
+                        items: _personas.map<DropdownMenuItem<String>>((p) {
+                          return DropdownMenuItem<String>(
+                            value: p['id_persona'],
+                            child: Text(
+                              '${p['nombres']} ${p['apellidos']}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          );
+                        }).toList(),
+                        onChanged: isSaving
+                            ? null
+                            : (val) => setDialogState(() => selectedPersonaId = val),
+                        validator: (value) => value == null ? 'Seleccione una persona' : null,
                       ),
-                      validator: validateStrongPassword,
-                    ),
-                  ],
+                      TextFormField(
+                        controller: userCtrl,
+                        enabled: !isSaving,
+                        scrollPadding: const EdgeInsets.only(bottom: 140),
+                        decoration: const InputDecoration(labelText: 'Username'),
+                        validator: (value) => value == null || value.trim().isEmpty
+                            ? 'Ingrese un username'
+                            : null,
+                      ),
+                      TextFormField(
+                        controller: passCtrl,
+                        enabled: !isSaving,
+                        obscureText: true,
+                        scrollPadding: const EdgeInsets.only(bottom: 140),
+                        decoration: const InputDecoration(
+                          labelText: 'Contraseña',
+                          helperText: passwordPolicyHelp,
+                        ),
+                        validator: validateStrongPassword,
+                      ),
+                      if (saveError != null) ...[
+                        const SizedBox(height: 12),
+                        Text(saveError!, style: const TextStyle(color: Colors.red)),
+                      ],
+                    ],
+                  ),
                 ),
-              );
-            },
-          ),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancelar')),
-            ElevatedButton(
-              onPressed: () async {
-                if (!(formKey.currentState?.validate() ?? false)) return;
-                Navigator.pop(ctx);
-                setState(() => _isLoading = true);
-                try {
-                  final headers = await _getHeaders();
-                  final res = await _client.post(
-                    Uri.parse('$_baseUrl/api/v1/usuarios/'),
-                    headers: headers,
-                    body: jsonEncode({
-                      'id_persona': selectedPersonaId,
-                      'username': userCtrl.text.trim(),
-                      'password': passCtrl.text,
-                    }),
-                  );
-                  if (res.statusCode == 201) {
-                    if (!mounted) return; AppDialog.show(context, title: 'Éxito', message: 'Usuario creado correctamente', type: DialogType.success);
-                    _cargarDatos();
-                  } else {
-                    final err = jsonDecode(res.body)['detail'];
-                    if (!mounted) return; AppDialog.show(context, title: 'Error', message: err ?? 'No se pudo crear', type: DialogType.error);
-                  }
-                } catch (e) {
-                  // ignore
-                } finally {
-                  setState(() => _isLoading = false);
-                }
-              },
-              child: const Text('Guardar'),
+              ),
             ),
-          ],
+            actions: [
+              TextButton(
+                onPressed: isSaving ? null : () => Navigator.pop(ctx),
+                child: const Text('Cancelar'),
+              ),
+              ElevatedButton(
+                onPressed: isSaving
+                    ? null
+                    : () async {
+                        if (!(formKey.currentState?.validate() ?? false)) return;
+                        setDialogState(() {
+                          isSaving = true;
+                          saveError = null;
+                        });
+                        try {
+                          final headers = await _getHeaders();
+                          final response = await _client.post(
+                            Uri.parse('$_baseUrl/api/v1/usuarios/'),
+                            headers: headers,
+                            body: jsonEncode({
+                              'id_persona': selectedPersonaId,
+                              'username': userCtrl.text.trim(),
+                              'password': passCtrl.text,
+                            }),
+                          );
+                          if (response.statusCode != 201) {
+                            throw Exception(_responseDetail(response, 'No se pudo crear el usuario'));
+                          }
+                          await _cargarDatos();
+                          if (!mounted || !ctx.mounted) return;
+                          Navigator.pop(ctx);
+                          await AppDialog.show(
+                            context,
+                            title: 'Éxito',
+                            message: 'Usuario creado correctamente',
+                            type: DialogType.success,
+                          );
+                        } catch (error) {
+                          if (!ctx.mounted) return;
+                          setDialogState(() {
+                            saveError = error.toString().replaceFirst('Exception: ', '');
+                            isSaving = false;
+                          });
+                        }
+                      },
+                child: isSaving
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Text('Guardar'),
+              ),
+            ],
+          ),
         );
       },
     );
@@ -417,7 +482,9 @@ class RolesPermisosModule extends StatefulWidget {
 class _RolesPermisosModuleState extends State<RolesPermisosModule> {
   List<dynamic> _usuarios = [];
   List<dynamic> _rolesDisponibles = [];
-  bool _isLoading = false;
+  bool _isLoading = true;
+  bool _rolesLoaded = false;
+  String? _loadError;
 
   late http.Client _client;
   bool _ownsClient = false;
@@ -430,8 +497,7 @@ class _RolesPermisosModuleState extends State<RolesPermisosModule> {
     super.initState();
     _ownsClient = widget.httpClient == null;
     _client = widget.httpClient ?? http.Client();
-    _cargarUsuarios();
-    _cargarRoles();
+    _cargarDatosRoles();
   }
 
   @override
@@ -443,29 +509,60 @@ class _RolesPermisosModuleState extends State<RolesPermisosModule> {
     super.dispose();
   }
 
-  Future<void> _cargarUsuarios() async {
-    setState(() => _isLoading = true);
+  Future<List<dynamic>> _obtenerUsuarios() async {
+    final headers = await _getHeaders();
+    final response = await _client.get(
+      Uri.parse('$_baseUrl/api/v1/usuarios/'),
+      headers: headers,
+    );
+    if (response.statusCode != 200) {
+      throw Exception(_responseDetail(response, 'No se pudieron cargar los usuarios'));
+    }
+    final decoded = jsonDecode(response.body);
+    if (decoded is! List) throw const FormatException('Respuesta de usuarios inválida');
+    return decoded;
+  }
+
+  Future<List<dynamic>> _obtenerRoles() async {
+    final headers = await _getHeaders();
+    final response = await _client.get(
+      Uri.parse('$_baseUrl/api/v1/roles/'),
+      headers: headers,
+    );
+    if (response.statusCode != 200) {
+      throw Exception(_responseDetail(response, 'No se pudieron cargar los roles'));
+    }
+    final decoded = jsonDecode(response.body);
+    if (decoded is! List) throw const FormatException('Respuesta de roles inválida');
+    return decoded;
+  }
+
+  Future<void> _cargarDatosRoles() async {
+    if (mounted) {
+      setState(() {
+        _isLoading = true;
+        _rolesLoaded = false;
+        _loadError = null;
+      });
+    }
     try {
-      final headers = await _getHeaders();
-      final res = await _client.get(Uri.parse('$_baseUrl/api/v1/usuarios/'), headers: headers);
-      if (res.statusCode == 200) {
-        setState(() => _usuarios = jsonDecode(res.body));
-      }
-    } catch (e) {
-      // ignore
+      final results = await Future.wait([_obtenerUsuarios(), _obtenerRoles()]);
+      if (!mounted) return;
+      setState(() {
+        _usuarios = results[0];
+        _rolesDisponibles = results[1];
+        _rolesLoaded = true;
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _loadError = error is FormatException
+            ? 'La respuesta del servidor no es válida'
+            : error.toString().replaceFirst('Exception: ', '');
+      });
     } finally {
       if (mounted) setState(() => _isLoading = false);
     }
-  }
-
-  Future<void> _cargarRoles() async {
-    try {
-      final headers = await _getHeaders();
-      final res = await _client.get(Uri.parse('$_baseUrl/api/v1/roles/'), headers: headers);
-      if (res.statusCode == 200) {
-        _rolesDisponibles = jsonDecode(res.body);
-      }
-    } catch (_) {}
   }
 
   String? _findRolId(String nombre) {
@@ -486,113 +583,190 @@ class _RolesPermisosModuleState extends State<RolesPermisosModule> {
     }
   }
 
+  Future<void> _guardarRoles({
+    required dynamic user,
+    required List<dynamic> userRoles,
+    required bool isAdmin,
+    required bool isSeller,
+    required bool isPartner,
+  }) async {
+    final roleIds = <String, String?>{
+      'administrador': _findRolId('administrador'),
+      'vendedor': _findRolId('vendedor'),
+      'socio': _findRolId('socio'),
+    };
+    if (roleIds.values.any((id) => id == null || id.isEmpty)) {
+      throw Exception('No están disponibles todos los identificadores de rol');
+    }
+
+    final desired = <String, bool>{
+      'administrador': isAdmin,
+      'vendedor': isSeller,
+      'socio': isPartner,
+    };
+    final previous = <String, bool>{
+      for (final roleName in desired.keys)
+        roleName: userRoles.any(
+          (role) => role['rol']?['nombre'] == roleName && role['estado'] == true,
+        ),
+    };
+    final headers = await _getHeaders();
+
+    for (final roleName in desired.keys) {
+      if (desired[roleName] == true && previous[roleName] != true) {
+        final response = await _client.post(
+          Uri.parse('$_baseUrl/api/v1/roles/asignar'),
+          headers: headers,
+          body: jsonEncode({
+            'id_usuario': user['id_usuario'],
+            'id_rol': roleIds[roleName],
+          }),
+        );
+        if (response.statusCode != 200 && response.statusCode != 201) {
+          throw Exception(
+            _responseDetail(response, 'No se pudo asignar el rol $roleName'),
+          );
+        }
+      } else if (desired[roleName] != true && previous[roleName] == true) {
+        final assignmentId = _findUsuarioRolId(userRoles, roleName);
+        if (assignmentId == null) {
+          throw Exception('No se encontró la asignación activa de $roleName');
+        }
+        final response = await _client.delete(
+          Uri.parse('$_baseUrl/api/v1/roles/remover/$assignmentId'),
+          headers: headers,
+        );
+        if (response.statusCode != 204) {
+          throw Exception(
+            _responseDetail(response, 'No se pudo remover el rol $roleName'),
+          );
+        }
+      }
+    }
+
+    final refreshedUsers = await _obtenerUsuarios();
+    final refreshedUser = refreshedUsers.cast<dynamic>().firstWhere(
+          (candidate) => candidate is Map && candidate['id_usuario'] == user['id_usuario'],
+          orElse: () => null,
+        );
+    if (refreshedUser is! Map<String, dynamic>) {
+      throw Exception('No se pudo confirmar el usuario actualizado');
+    }
+    final activeRoles = getActiveRoles(refreshedUser).toSet();
+    final matchesServer = desired.entries.every(
+      (entry) => activeRoles.contains(entry.key) == entry.value,
+    );
+    if (!matchesServer) {
+      throw Exception('El servidor no confirmó los roles seleccionados');
+    }
+    if (!mounted) return;
+    setState(() => _usuarios = refreshedUsers);
+  }
+
   void _asignarRolDialog(dynamic user) {
     final List<dynamic> userRoles = user['roles'] ?? [];
     bool isAdmin = userRoles.any((r) => r['rol']?['nombre'] == 'administrador' && r['estado'] == true);
     bool isSeller = userRoles.any((r) => r['rol']?['nombre'] == 'vendedor' && r['estado'] == true);
     bool isPartner = userRoles.any((r) => r['rol']?['nombre'] == 'socio' && r['estado'] == true);
+    bool isSaving = false;
+    String? saveError;
 
     showDialog(
       context: context,
       builder: (ctx) {
         final isDark = Theme.of(ctx).brightness == Brightness.dark;
-        return AlertDialog(
-          title: Text('Asignar Roles a ${user['username']}', style: GoogleFonts.inter(fontWeight: FontWeight.bold)),
-          backgroundColor: isDark ? const Color(0xFF1E293B) : Colors.white,
-          content: StatefulBuilder(
-            builder: (context, setDialogState) {
-              return Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  CheckboxListTile(
-                    title: const Text('Administrador'),
-                    value: isAdmin,
-                    onChanged: (val) => setDialogState(() => isAdmin = val ?? false),
-                  ),
-                  CheckboxListTile(
-                    title: const Text('Vendedor'),
-                    value: isSeller,
-                    onChanged: (val) => setDialogState(() => isSeller = val ?? false),
-                  ),
-                  CheckboxListTile(
-                    title: const Text('Socio / Cliente'),
-                    value: isPartner,
-                    onChanged: (val) => setDialogState(() => isPartner = val ?? false),
-                  ),
-                ],
-              );
-            },
-          ),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancelar')),
-            ElevatedButton(
-              onPressed: () async {
-                Navigator.pop(ctx);
-                setState(() => _isLoading = true);
-                try {
-                  final headers = await _getHeaders();
-
-                  final adminRolId = _findRolId('administrador');
-                  final sellerRolId = _findRolId('vendedor');
-                  final partnerRolId = _findRolId('socio');
-
-                  bool wasAdmin = userRoles.any((r) => r['rol']?['nombre'] == 'administrador' && r['estado'] == true);
-                  bool wasSeller = userRoles.any((r) => r['rol']?['nombre'] == 'vendedor' && r['estado'] == true);
-                  bool wasPartner = userRoles.any((r) => r['rol']?['nombre'] == 'socio' && r['estado'] == true);
-
-                  // 1. Administrador
-                  if (isAdmin && !wasAdmin && adminRolId != null) {
-                    await _client.post(
-                      Uri.parse('$_baseUrl/api/v1/roles/asignar'),
-                      headers: headers,
-                      body: jsonEncode({'id_usuario': user['id_usuario'], 'id_rol': adminRolId}),
-                    );
-                  } else if (!isAdmin && wasAdmin) {
-                    final urId = _findUsuarioRolId(userRoles, 'administrador');
-                    if (urId != null) {
-                      await _client.delete(Uri.parse('$_baseUrl/api/v1/roles/remover/$urId'), headers: headers);
-                    }
-                  }
-
-                  // 2. Vendedor
-                  if (isSeller && !wasSeller && sellerRolId != null) {
-                    await _client.post(
-                      Uri.parse('$_baseUrl/api/v1/roles/asignar'),
-                      headers: headers,
-                      body: jsonEncode({'id_usuario': user['id_usuario'], 'id_rol': sellerRolId}),
-                    );
-                  } else if (!isSeller && wasSeller) {
-                    final urId = _findUsuarioRolId(userRoles, 'vendedor');
-                    if (urId != null) {
-                      await _client.delete(Uri.parse('$_baseUrl/api/v1/roles/remover/$urId'), headers: headers);
-                    }
-                  }
-
-                  // 3. Socio
-                  if (isPartner && !wasPartner && partnerRolId != null) {
-                    await _client.post(
-                      Uri.parse('$_baseUrl/api/v1/roles/asignar'),
-                      headers: headers,
-                      body: jsonEncode({'id_usuario': user['id_usuario'], 'id_rol': partnerRolId}),
-                    );
-                  } else if (!isPartner && wasPartner) {
-                    final urId = _findUsuarioRolId(userRoles, 'socio');
-                    if (urId != null) {
-                      await _client.delete(Uri.parse('$_baseUrl/api/v1/roles/remover/$urId'), headers: headers);
-                    }
-                  }
-
-                  if (!mounted) return; AppDialog.show(context, title: 'Éxito', message: 'Roles actualizados correctamente', type: DialogType.success);
-                  _cargarUsuarios();
-                } catch (e) {
-                  // ignore
-                } finally {
-                  setState(() => _isLoading = false);
-                }
-              },
-              child: const Text('Guardar'),
+        return StatefulBuilder(
+          builder: (dialogContext, setDialogState) => AlertDialog(
+            insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+            title: Text(
+              'Asignar Roles a ${user['username']}',
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: GoogleFonts.inter(fontWeight: FontWeight.bold),
             ),
-          ],
+            backgroundColor: isDark ? const Color(0xFF1E293B) : Colors.white,
+            content: SizedBox(
+              width: math.min(420, MediaQuery.sizeOf(ctx).width - 64),
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    CheckboxListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('Administrador'),
+                      value: isAdmin,
+                      onChanged: isSaving ? null : (val) => setDialogState(() => isAdmin = val ?? false),
+                    ),
+                    CheckboxListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('Vendedor'),
+                      value: isSeller,
+                      onChanged: isSaving ? null : (val) => setDialogState(() => isSeller = val ?? false),
+                    ),
+                    CheckboxListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('Socio / Cliente'),
+                      value: isPartner,
+                      onChanged: isSaving ? null : (val) => setDialogState(() => isPartner = val ?? false),
+                    ),
+                    if (!_rolesLoaded)
+                      const Text('Los roles todavía no están disponibles', style: TextStyle(color: Colors.red)),
+                    if (saveError != null) ...[
+                      const SizedBox(height: 8),
+                      Text(saveError!, style: const TextStyle(color: Colors.red)),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: isSaving ? null : () => Navigator.pop(ctx),
+                child: const Text('Cancelar'),
+              ),
+              ElevatedButton(
+                onPressed: isSaving || !_rolesLoaded
+                    ? null
+                    : () async {
+                        if (isSaving) return;
+                        setDialogState(() {
+                          isSaving = true;
+                          saveError = null;
+                        });
+                        try {
+                          await _guardarRoles(
+                            user: user,
+                            userRoles: userRoles,
+                            isAdmin: isAdmin,
+                            isSeller: isSeller,
+                            isPartner: isPartner,
+                          );
+                          if (!mounted || !ctx.mounted) return;
+                          Navigator.pop(ctx);
+                          await AppDialog.show(
+                            context,
+                            title: 'Éxito',
+                            message: 'Roles actualizados correctamente',
+                            type: DialogType.success,
+                          );
+                        } catch (error) {
+                          if (!ctx.mounted) return;
+                          setDialogState(() {
+                            saveError = error.toString().replaceFirst('Exception: ', '');
+                            isSaving = false;
+                          });
+                        }
+                      },
+                child: isSaving
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Text('Guardar'),
+              ),
+            ],
+          ),
         );
       },
     );
@@ -607,6 +781,20 @@ class _RolesPermisosModuleState extends State<RolesPermisosModule> {
       backgroundColor: Colors.transparent,
       body: _isLoading
           ? const Center(child: CircularProgressIndicator())
+          : _loadError != null
+              ? Center(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(_loadError!, textAlign: TextAlign.center),
+                      const SizedBox(height: 12),
+                      ElevatedButton(
+                        onPressed: _cargarDatosRoles,
+                        child: const Text('Reintentar'),
+                      ),
+                    ],
+                  ),
+                )
           : Column(
               children: [
                 Padding(
