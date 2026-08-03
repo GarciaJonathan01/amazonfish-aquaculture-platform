@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../services/auth_service.dart';
+import '../utils/password_policy.dart';
 import '../main.dart';
 import 'components/app_dialog.dart';
 import 'admin_screen.dart';
@@ -12,7 +13,9 @@ enum FormType { login, register, recover }
 /// Pantalla de Login y Registro – diseño adaptativo de alta legibilidad.
 /// Resuelve: PC-001 (pantalla de carga), PC-004 (registro/recuperación) y PC-006 (modo claro/oscuro).
 class LoginScreen extends StatefulWidget {
-  const LoginScreen({super.key});
+  const LoginScreen({super.key, this.authService});
+
+  final AuthService? authService;
 
   @override
   State<LoginScreen> createState() => _LoginScreenState();
@@ -40,7 +43,7 @@ class _LoginScreenState extends State<LoginScreen> with TickerProviderStateMixin
   final _recCorreoCtrl = TextEditingController();
   final _recNewPasswordCtrl = TextEditingController();
 
-  final _authService = AuthService();
+  late final AuthService _authService;
 
   FormType _formType = FormType.login;
   bool _isLoading = false;
@@ -52,6 +55,7 @@ class _LoginScreenState extends State<LoginScreen> with TickerProviderStateMixin
   @override
   void initState() {
     super.initState();
+    _authService = widget.authService ?? AuthService();
     _fadeController = AnimationController(
       duration: const Duration(milliseconds: 500),
       vsync: this,
@@ -433,8 +437,9 @@ class _LoginScreenState extends State<LoginScreen> with TickerProviderStateMixin
             const SizedBox(height: 16),
             const Divider(),
             const SizedBox(height: 8),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              runAlignment: WrapAlignment.center,
               children: [
                 TextButton(
                   onPressed: () => _switchForm(FormType.register),
@@ -459,12 +464,16 @@ class _LoginScreenState extends State<LoginScreen> with TickerProviderStateMixin
                   icon: const Icon(Icons.arrow_back),
                   onPressed: () => _switchForm(FormType.login),
                 ),
-                Text(
-                  'Crear Cuenta',
-                  style: GoogleFonts.inter(
-                    fontSize: 18,
-                    fontWeight: FontWeight.w700,
-                    color: isDark ? Colors.white : const Color(0xFF0F172A),
+                Expanded(
+                  child: Text(
+                    'Crear Cuenta',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: GoogleFonts.inter(
+                      fontSize: 18,
+                      fontWeight: FontWeight.w700,
+                      color: isDark ? Colors.white : const Color(0xFF0F172A),
+                    ),
                   ),
                 ),
               ],
@@ -515,8 +524,13 @@ class _LoginScreenState extends State<LoginScreen> with TickerProviderStateMixin
               controller: _regPasswordCtrl,
               obscureText: true,
               style: TextStyle(color: isDark ? Colors.white : Colors.black87),
-              decoration: _inputDecoration('Contraseña', Icons.lock_outline, isDark),
-              validator: (v) => v == null || v.length < 8 ? 'Mínimo 8 caracteres' : null,
+              decoration: _inputDecoration(
+                'Contraseña',
+                Icons.lock_outline,
+                isDark,
+                helperText: passwordPolicyHelp,
+              ),
+              validator: validateStrongPassword,
             ),
             const SizedBox(height: 20),
             ElevatedButton(
@@ -537,12 +551,16 @@ class _LoginScreenState extends State<LoginScreen> with TickerProviderStateMixin
                   icon: const Icon(Icons.arrow_back),
                   onPressed: () => _switchForm(FormType.login),
                 ),
-                Text(
-                  'Recuperar Clave',
-                  style: GoogleFonts.inter(
-                    fontSize: 18,
-                    fontWeight: FontWeight.w700,
-                    color: isDark ? Colors.white : const Color(0xFF0F172A),
+                Expanded(
+                  child: Text(
+                    'Recuperar Clave',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: GoogleFonts.inter(
+                      fontSize: 18,
+                      fontWeight: FontWeight.w700,
+                      color: isDark ? Colors.white : const Color(0xFF0F172A),
+                    ),
                   ),
                 ),
               ],
@@ -573,8 +591,13 @@ class _LoginScreenState extends State<LoginScreen> with TickerProviderStateMixin
               controller: _recNewPasswordCtrl,
               obscureText: true,
               style: TextStyle(color: isDark ? Colors.white : Colors.black87),
-              decoration: _inputDecoration('Nueva Contraseña', Icons.lock_outline, isDark),
-              validator: (v) => v == null || v.length < 8 ? 'Mínimo 8 caracteres' : null,
+              decoration: _inputDecoration(
+                'Nueva Contraseña',
+                Icons.lock_outline,
+                isDark,
+                helperText: passwordPolicyHelp,
+              ),
+              validator: validateStrongPassword,
             ),
             const SizedBox(height: 20),
             ElevatedButton(
@@ -587,12 +610,19 @@ class _LoginScreenState extends State<LoginScreen> with TickerProviderStateMixin
     }
   }
 
-  InputDecoration _inputDecoration(String label, IconData icon, bool isDark, {Widget? suffix}) {
+  InputDecoration _inputDecoration(
+    String label,
+    IconData icon,
+    bool isDark, {
+    Widget? suffix,
+    String? helperText,
+  }) {
     return InputDecoration(
       labelText: label,
       labelStyle: TextStyle(color: isDark ? Colors.white54 : Colors.black54),
       prefixIcon: Icon(icon, color: isDark ? Colors.white38 : Colors.black38),
       suffixIcon: suffix,
+      helperText: helperText,
       filled: true,
       fillColor: isDark ? Colors.white.withOpacity(0.05) : const Color(0xFFF1F5F9),
       contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),

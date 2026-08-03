@@ -12,6 +12,7 @@ import '../widgets/product_image_preview.dart';
 import '../widgets/order_product_line.dart';
 import '../widgets/product_inventory_card.dart';
 import '../utils/module_filters.dart';
+import '../utils/password_policy.dart';
 import '../widgets/module_search_filter_bar.dart';
 import '../services/payment_evidence_picker.dart';
 import '../widgets/private_evidence_viewer.dart';
@@ -177,6 +178,7 @@ class _PersonasUsuariosModuleState extends State<PersonasUsuariosModule> with Si
     String? selectedPersonaId = _personas[0]['id_persona'];
     final userCtrl = TextEditingController();
     final passCtrl = TextEditingController();
+    final formKey = GlobalKey<FormState>();
 
     showDialog(
       context: context,
@@ -187,23 +189,41 @@ class _PersonasUsuariosModuleState extends State<PersonasUsuariosModule> with Si
           backgroundColor: isDark ? const Color(0xFF1E293B) : Colors.white,
           content: StatefulBuilder(
             builder: (context, setDialogState) {
-              return Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  DropdownButtonFormField<String>(
-                    value: selectedPersonaId,
-                    decoration: const InputDecoration(labelText: 'Persona Asociada'),
-                    items: _personas.map<DropdownMenuItem<String>>((p) {
-                      return DropdownMenuItem<String>(
-                        value: p['id_persona'],
-                        child: Text('${p['nombres']} ${p['apellidos']}', overflow: TextOverflow.ellipsis),
-                      );
-                    }).toList(),
-                    onChanged: (val) => setDialogState(() => selectedPersonaId = val),
-                  ),
-                  TextField(controller: userCtrl, decoration: const InputDecoration(labelText: 'Username')),
-                  TextField(controller: passCtrl, obscureText: true, decoration: const InputDecoration(labelText: 'Contraseña')),
-                ],
+              return Form(
+                key: formKey,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    DropdownButtonFormField<String>(
+                      value: selectedPersonaId,
+                      decoration: const InputDecoration(labelText: 'Persona Asociada'),
+                      items: _personas.map<DropdownMenuItem<String>>((p) {
+                        return DropdownMenuItem<String>(
+                          value: p['id_persona'],
+                          child: Text('${p['nombres']} ${p['apellidos']}', overflow: TextOverflow.ellipsis),
+                        );
+                      }).toList(),
+                      onChanged: (val) => setDialogState(() => selectedPersonaId = val),
+                      validator: (value) => value == null ? 'Seleccione una persona' : null,
+                    ),
+                    TextFormField(
+                      controller: userCtrl,
+                      decoration: const InputDecoration(labelText: 'Username'),
+                      validator: (value) => value == null || value.trim().isEmpty
+                          ? 'Ingrese un username'
+                          : null,
+                    ),
+                    TextFormField(
+                      controller: passCtrl,
+                      obscureText: true,
+                      decoration: const InputDecoration(
+                        labelText: 'Contraseña',
+                        helperText: passwordPolicyHelp,
+                      ),
+                      validator: validateStrongPassword,
+                    ),
+                  ],
+                ),
               );
             },
           ),
@@ -211,15 +231,12 @@ class _PersonasUsuariosModuleState extends State<PersonasUsuariosModule> with Si
             TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancelar')),
             ElevatedButton(
               onPressed: () async {
-                if (userCtrl.text.isEmpty || passCtrl.text.isEmpty || selectedPersonaId == null) {
-                  if (!mounted) return; AppDialog.show(context, title: 'Campos vacíos', message: 'Por favor complete todos los campos', type: DialogType.error);
-                  return;
-                }
+                if (!(formKey.currentState?.validate() ?? false)) return;
                 Navigator.pop(ctx);
                 setState(() => _isLoading = true);
                 try {
                   final headers = await _getHeaders();
-                  final res = await http.post(
+                  final res = await _client.post(
                     Uri.parse('$_baseUrl/api/v1/usuarios/'),
                     headers: headers,
                     body: jsonEncode({

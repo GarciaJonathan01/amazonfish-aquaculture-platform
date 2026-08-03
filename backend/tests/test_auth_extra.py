@@ -13,7 +13,7 @@ def test_registro_publico_exitoso(client, db):
         "correo": "cliente.nuevo@test.com",
         "telefono": "0999999999",
         "username": "clientenuevo",
-        "password": "password123"
+        "password": "password123!"
     }
     resp = client.post("/api/v1/auth/register", json=payload)
     assert resp.status_code == 201
@@ -42,7 +42,7 @@ def test_registro_publico_duplicado_persona(client, db):
         "identificacion": "1111111111", # Duplicado
         "correo": "otro@test.com",
         "username": "otrouser",
-        "password": "password123"
+        "password": "password123!"
     }
     resp = client.post("/api/v1/auth/register", json=payload)
     assert resp.status_code == 400
@@ -72,7 +72,7 @@ def test_registro_publico_duplicado_username(client, db):
         "identificacion": "3333333333",
         "correo": "otro@test.com",
         "username": "existing_user_name", # Duplicado
-        "password": "password123"
+        "password": "password123!"
     }
     resp = client.post("/api/v1/auth/register", json=payload)
     assert resp.status_code == 400
@@ -100,7 +100,7 @@ def test_recuperacion_contrasena_exitosa(client, db):
         "username": "rec_user",
         "identificacion": "8888888881",
         "correo": "rec@test.com",
-        "new_password": "newpassword123"
+        "new_password": "newpassword123!"
     }
     resp = client.post("/api/v1/auth/recover-password", json=payload)
     assert resp.status_code == 200
@@ -111,7 +111,7 @@ def test_recuperacion_contrasena_usuario_no_encontrado(client, db):
         "username": "no_existe",
         "identificacion": "8888888888",
         "correo": "rec@test.com",
-        "new_password": "newpassword123"
+        "new_password": "newpassword123!"
     }
     resp = client.post("/api/v1/auth/recover-password", json=payload)
     assert resp.status_code == 404
@@ -139,7 +139,7 @@ def test_recuperacion_contrasena_datos_mismatch(client, db):
         "username": "rec_user2",
         "identificacion": "7777777771",
         "correo": "incorrecto@test.com", # Correo incorrecto
-        "new_password": "newpassword123"
+        "new_password": "newpassword123!"
     }
     resp = client.post("/api/v1/auth/recover-password", json=payload)
     assert resp.status_code == 400
