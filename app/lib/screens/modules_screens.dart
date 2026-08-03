@@ -1516,6 +1516,7 @@ class _PedidosModuleState extends State<PedidosModule> {
   String? _errorConfiguracion;
   bool _guardandoConfiguracion = false;
   bool _isAdmin = false;
+  bool _detallesDescuentoExpandidos = false;
 
   final TextEditingController _searchCtrl = TextEditingController();
   String _filtroTipo = 'Todos';
@@ -1528,9 +1529,16 @@ class _PedidosModuleState extends State<PedidosModule> {
     super.initState();
     _ownsClient = widget.httpClient == null;
     _client = widget.httpClient ?? http.Client();
-    _cargarRoles();
-    _cargarConfiguracion();
-    _cargarProductos();
+    _cargarDatosIniciales();
+  }
+
+  Future<void> _cargarDatosIniciales() async {
+    await _cargarRoles();
+    await _cargarProductos();
+    final configuracionCargada = await _cargarConfiguracion();
+    if (!configuracionCargada) {
+      await _cargarConfiguracion();
+    }
   }
 
   Future<void> _cargarRoles() async {
@@ -1542,7 +1550,8 @@ class _PedidosModuleState extends State<PedidosModule> {
     }
   }
 
-  Future<void> _cargarConfiguracion() async {
+  Future<bool> _cargarConfiguracion() async {
+    if (!mounted) return false;
     setState(() {
       _cargandoConfiguracion = true;
       _errorConfiguracion = null;
@@ -1555,23 +1564,33 @@ class _PedidosModuleState extends State<PedidosModule> {
       );
       if (res.statusCode == 200) {
         final data = jsonDecode(res.body);
+        final cantidadUmbral = int.parse(data['cantidad_umbral'].toString());
+        final porcentajeDescuento =
+            double.parse(data['porcentaje_descuento'].toString());
+        final configuracionActiva = data['activo'] as bool;
+        if (!mounted) return false;
         setState(() {
-          _cantidadUmbral = data['cantidad_umbral'];
-          _porcentajeDescuento = double.parse(data['porcentaje_descuento'].toString());
-          _configuracionActiva = data['activo'] ?? true;
+          _cantidadUmbral = cantidadUmbral;
+          _porcentajeDescuento = porcentajeDescuento;
+          _configuracionActiva = configuracionActiva;
+          _errorConfiguracion = null;
         });
+        return true;
       } else {
+        if (!mounted) return false;
         setState(() {
           _errorConfiguracion = 'La política será calculada por el servidor al crear el pedido.';
         });
       }
     } catch (e) {
+      if (!mounted) return false;
       setState(() {
         _errorConfiguracion = 'La política será calculada por el servidor al crear el pedido.';
       });
     } finally {
       if (mounted) setState(() => _cargandoConfiguracion = false);
     }
+    return false;
   }
 
   Future<void> _configurarDescuentoDialog() async {
@@ -1758,6 +1777,43 @@ class _PedidosModuleState extends State<PedidosModule> {
 
   double get _totalEstimado =>
       _subtotal - _descuentoEstimado > 0 ? _subtotal - _descuentoEstimado : 0.0;
+
+  bool get _configuracionDescuentoDisponible =>
+      !_cargandoConfiguracion &&
+      _errorConfiguracion == null &&
+      _cantidadUmbral != null &&
+      _porcentajeDescuento != null;
+
+  String get _resumenPoliticaDescuento {
+    if (!_configuracionDescuentoDisponible) {
+      return 'Descuento · cálculo al crear pedido';
+    }
+    final porcentaje = _porcentajeDescuento!.toStringAsFixed(0);
+    final objetivo = _cantidadUmbral! + 1;
+    if (_cantidadTotal == 0) {
+      return 'Descuento $porcentaje% desde $objetivo u.';
+    }
+    if (_descuentoEstimado > 0) {
+      return 'Descuento $porcentaje% · $_cantidadTotal u. · '
+          '-\$${_descuentoEstimado.toStringAsFixed(2)}';
+    }
+    return 'Descuento $porcentaje% · $_cantidadTotal/$objetivo u.';
+  }
+
+  String get _detallePoliticaDescuento {
+    if (_cargandoConfiguracion) {
+      return 'Consultando la política configurada en el servidor.';
+    }
+    if (_errorConfiguracion != null) return _errorConfiguracion!;
+    if (!_configuracionActiva) {
+      return 'Descuento por volumen temporalmente inactivo.';
+    }
+    return 'Regla: ${_porcentajeDescuento?.toStringAsFixed(0)}% al superar '
+        '${_cantidadUmbral ?? 30} unidades.\n'
+        'Unidades actuales: $_cantidadTotal.\n'
+        'El backend determina el subtotal, descuento y total definitivos '
+        'al crear el pedido.';
+  }
 
   Future<void> _crearPedido() async {
     if (_carrito.isEmpty) {
@@ -1985,50 +2041,102 @@ class _PedidosModuleState extends State<PedidosModule> {
                   ),
                   child: Column(
                     children: [
-                      // Tarjeta Descuento por volumen
-                      Card(
-                        color: isDark ? Colors.white.withOpacity(0.04) : Colors.white,
-                        margin: const EdgeInsets.only(bottom: 16),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-                        child: Padding(
-                          padding: const EdgeInsets.all(16),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              Row(
-                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      // Política de descuento por volumen
+                      Container(
+                        key: const Key('volumeDiscountCard'),
+                        constraints: const BoxConstraints(minHeight: 48),
+                        margin: const EdgeInsets.only(bottom: 8),
+                        decoration: BoxDecoration(
+                          color: isDark
+                              ? Colors.white.withOpacity(0.04)
+                              : const Color(0xFFF8FAFC),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(
+                            color: isDark
+                                ? Colors.white12
+                                : const Color(0xFFE2E8F0),
+                          ),
+                        ),
+                        child: Material(
+                          color: Colors.transparent,
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(12),
+                            onTap: () => setState(() {
+                              _detallesDescuentoExpandidos =
+                                  !_detallesDescuentoExpandidos;
+                            }),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 6,
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
                                 children: [
-                                  const Expanded(
-                                    child: Text('Descuento por volumen', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold), overflow: TextOverflow.ellipsis),
+                                  Row(
+                                    children: [
+                                      Expanded(
+                                        child: Text(
+                                          _resumenPoliticaDescuento,
+                                          style: const TextStyle(
+                                            fontSize: 13,
+                                            fontWeight: FontWeight.w600,
+                                          ),
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                      ),
+                                      if (_cargandoConfiguracion)
+                                        const Padding(
+                                          padding: EdgeInsets.symmetric(
+                                            horizontal: 8,
+                                          ),
+                                          child: SizedBox(
+                                            width: 16,
+                                            height: 16,
+                                            child: CircularProgressIndicator(
+                                              strokeWidth: 2,
+                                            ),
+                                          ),
+                                        ),
+                                      if (_isAdmin)
+                                        SizedBox(
+                                          width: 36,
+                                          height: 36,
+                                          child: IconButton(
+                                            icon: const Icon(Icons.settings),
+                                            iconSize: 20,
+                                            tooltip: 'Configurar descuento',
+                                            onPressed:
+                                                _configurarDescuentoDialog,
+                                            padding: EdgeInsets.zero,
+                                          ),
+                                        ),
+                                      Icon(
+                                        _detallesDescuentoExpandidos
+                                            ? Icons.expand_less
+                                            : Icons.expand_more,
+                                        size: 22,
+                                      ),
+                                    ],
                                   ),
-                                  if (_isAdmin)
-                                    IconButton(
-                                      icon: const Icon(Icons.settings),
-                                      tooltip: 'Configurar descuento',
-                                      onPressed: _configurarDescuentoDialog,
-                                      constraints: const BoxConstraints(),
-                                      padding: EdgeInsets.zero,
+                                  if (_detallesDescuentoExpandidos) ...[
+                                    const Divider(height: 10),
+                                    Text(
+                                      _detallePoliticaDescuento,
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        color: _errorConfiguracion != null
+                                            ? Colors.red
+                                            : (isDark
+                                                ? Colors.white70
+                                                : Colors.black54),
+                                      ),
                                     ),
+                                  ],
                                 ],
                               ),
-                              const SizedBox(height: 8),
-                              if (_cargandoConfiguracion)
-                                const Center(child: CircularProgressIndicator())
-                              else if (_errorConfiguracion != null)
-                                Text(_errorConfiguracion!, style: const TextStyle(color: Colors.red))
-                              else if (!_configuracionActiva)
-                                const Text('Descuento por volumen temporalmente inactivo')
-                              else ...[
-                                Text('${_porcentajeDescuento?.toStringAsFixed(0)}% al superar ${_cantidadUmbral ?? 30} unidades'),
-                                const SizedBox(height: 8),
-                                if (_cantidadTotal <= (_cantidadUmbral ?? 30))
-                                  Text('$_cantidadTotal unidades seleccionadas · falta${((_cantidadUmbral ?? 30) + 1 - _cantidadTotal) == 1 ? '' : 'n'} ${(_cantidadUmbral ?? 30) + 1 - _cantidadTotal}')
-                                else ...[
-                                  Text('$_cantidadTotal unidades seleccionadas', style: const TextStyle(color: Colors.green, fontWeight: FontWeight.bold)),
-                                  Text('Descuento del ${_porcentajeDescuento?.toStringAsFixed(0)}% aplicado: -\$${_descuentoEstimado.toStringAsFixed(2)}', style: const TextStyle(color: Colors.green)),
-                                ]
-                              ]
-                            ],
+                            ),
                           ),
                         ),
                       ),
@@ -2037,14 +2145,6 @@ class _PedidosModuleState extends State<PedidosModule> {
                         children: [
                           const Text('Subtotal:', style: TextStyle(fontSize: 16)),
                           Text('\$${_subtotal.toStringAsFixed(2)}', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
-                        ],
-                      ),
-                      const SizedBox(height: 8),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          const Text('Descuento:', style: TextStyle(fontSize: 16)),
-                          Text('\$${_descuentoEstimado.toStringAsFixed(2)}', style: const TextStyle(fontSize: 16)),
                         ],
                       ),
                       const Divider(height: 20),
