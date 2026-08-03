@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:http/http.dart' as http;
 import 'dart:convert';
+import 'dart:math' as math;
+import 'dart:typed_data';
 import '../services/auth_service.dart';
 import 'components/app_dialog.dart';
 import 'package:image_picker/image_picker.dart';
@@ -11,6 +13,8 @@ import '../widgets/order_product_line.dart';
 import '../widgets/product_inventory_card.dart';
 import '../utils/module_filters.dart';
 import '../widgets/module_search_filter_bar.dart';
+import '../services/payment_evidence_picker.dart';
+import '../widgets/private_evidence_viewer.dart';
 
 /// Base URL for API requests
 const String _baseUrl = String.fromEnvironment(
@@ -2181,7 +2185,8 @@ class _PedidosModuleState extends State<PedidosModule> {
 // ════════════════════════════════════════════════════════════════
 class VentasModule extends StatefulWidget {
   final http.Client? httpClient;
-  const VentasModule({super.key, this.httpClient});
+  final PaymentEvidencePicker? evidencePicker;
+  const VentasModule({super.key, this.httpClient, this.evidencePicker});
 
   @override
   State<VentasModule> createState() => _VentasModuleState();
@@ -2193,12 +2198,15 @@ class _VentasModuleState extends State<VentasModule> {
 
   late final http.Client _client;
   late final bool _ownsClient;
+  late final PaymentEvidencePicker _evidencePicker;
 
   @override
   void initState() {
     super.initState();
     _ownsClient = widget.httpClient == null;
     _client = widget.httpClient ?? http.Client();
+    _evidencePicker =
+        widget.evidencePicker ?? GalleryPaymentEvidencePicker();
     _cargarPedidos();
   }
 
@@ -2225,31 +2233,141 @@ class _VentasModuleState extends State<VentasModule> {
     }
   }
 
-  void _cobrarDialog(dynamic pedido) {
+  Future<void> _cobrarDialog(dynamic pedido) async {
     String selectedMetodo = 'efectivo';
-    final amountCtrl = TextEditingController(text: pedido['total'].toString());
+    String amountValue = pedido['total'].toString();
+    XFile? selectedEvidence;
+    Uint8List? evidencePreview;
+    int evidenceSize = 0;
+    String? validationError;
+    bool submitting = false;
 
-    showDialog(
+    final venta = await showDialog<dynamic>(
       context: context,
       builder: (ctx) {
         final isDark = Theme.of(ctx).brightness == Brightness.dark;
-        return AlertDialog(
-          title: Text('Procesar Cobro',
-              style: GoogleFonts.inter(fontWeight: FontWeight.bold)),
-          backgroundColor: isDark ? const Color(0xFF1E293B) : Colors.white,
-          content: StatefulBuilder(
-            builder: (context, setDialogState) {
+        return StatefulBuilder(
+          builder: (context, setDialogState) {
               final List<dynamic> detalles = pedido['detalles'] ?? [];
-              final double subtotal =
-                  double.parse(pedido['subtotal'].toString());
-              final double descuento =
-                  double.parse(pedido['descuento'].toString());
-              final double total = double.parse(pedido['total'].toString());
+              final subtotal =
+                  double.tryParse(pedido['subtotal']?.toString() ?? '') ?? 0;
+              final descuento =
+                  double.tryParse(pedido['descuento']?.toString() ?? '') ?? 0;
+              final total =
+                  double.tryParse(pedido['total']?.toString() ?? '') ?? 0;
 
-              return SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
+              Future<void> pickEvidence() async {
+                try {
+                  final picked = await _evidencePicker.pickFromGallery();
+                  if (!ctx.mounted) return;
+                  if (picked == null) return;
+                  final length = await picked.length();
+                  final bytes = await picked.readAsBytes();
+                  if (!ctx.mounted) return;
+                  if (length == 0 || bytes.isEmpty) {
+                    setDialogState(() => validationError =
+                        'La evidencia seleccionada está vacía');
+                    return;
+                  }
+                  if (length > 5 * 1024 * 1024 ||
+                      bytes.length > 5 * 1024 * 1024) {
+                    setDialogState(() => validationError =
+                        'La evidencia no puede superar 5 MB');
+                    return;
+                  }
+                  setDialogState(() {
+                    selectedEvidence = picked;
+                    evidencePreview = bytes;
+                    evidenceSize = length;
+                    validationError = null;
+                  });
+                } catch (_) {
+                  if (ctx.mounted) {
+                    setDialogState(() => validationError =
+                        'No se pudo leer la evidencia seleccionada');
+                  }
+                }
+              }
+
+              Future<void> submit() async {
+                if (submitting) return;
+                var completed = false;
+                final recibido = double.tryParse(amountValue) ?? 0;
+                if (recibido < total) {
+                  setDialogState(() => validationError =
+                      'El monto pagado debe ser mayor o igual al total');
+                  return;
+                }
+                if (selectedMetodo == 'transferencia' &&
+                    selectedEvidence == null) {
+                  setDialogState(() => validationError =
+                      'Selecciona la evidencia de transferencia');
+                  return;
+                }
+                setDialogState(() {
+                  submitting = true;
+                  validationError = null;
+                });
+                try {
+                  final request = http.MultipartRequest(
+                    'POST',
+                    Uri.parse(
+                        '$_baseUrl/api/v1/ventas/pagar/${pedido['id_pedido']}'),
+                  );
+                  final headers = await _getHeaders();
+                  headers.forEach((key, value) {
+                    if (key.toLowerCase() != 'content-type') {
+                      request.headers[key] = value;
+                    }
+                  });
+                  request.fields['metodo_pago'] = selectedMetodo;
+                  request.fields['monto_pagado'] = recibido.toString();
+                  if (selectedMetodo == 'transferencia' &&
+                      selectedEvidence != null) {
+                    final bytes = await selectedEvidence!.readAsBytes();
+                    request.files.add(http.MultipartFile.fromBytes(
+                      'evidencia',
+                      bytes,
+                      filename: selectedEvidence!.name,
+                    ));
+                  }
+                  final streamed = await _client.send(request);
+                  final response = await http.Response.fromStream(streamed);
+                  if (!ctx.mounted) return;
+                  if (response.statusCode == 201) {
+                    completed = true;
+                    Navigator.of(ctx).pop(jsonDecode(response.body));
+                    return;
+                  }
+                  String message = 'No se pudo registrar la venta.';
+                  try {
+                    final decoded = jsonDecode(response.body);
+                    if (decoded is Map && decoded['detail'] != null) {
+                      message = decoded['detail'].toString();
+                    }
+                  } catch (_) {}
+                  setDialogState(() => validationError = message);
+                } catch (_) {
+                  if (ctx.mounted) {
+                    setDialogState(() => validationError =
+                        'No se pudo registrar la venta.');
+                  }
+                } finally {
+                  if (ctx.mounted && !completed) {
+                    setDialogState(() => submitting = false);
+                  }
+                }
+              }
+
+              return AlertDialog(
+                title: Text('Procesar Cobro',
+                    style: GoogleFonts.inter(fontWeight: FontWeight.bold)),
+                backgroundColor:
+                    isDark ? const Color(0xFF1E293B) : Colors.white,
+                content: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
                     Text('Pedido ID: ${pedido['id_pedido'].substring(0, 8)}',
                         style: const TextStyle(fontWeight: FontWeight.bold)),
                     const SizedBox(height: 16),
@@ -2304,78 +2422,126 @@ class _VentasModuleState extends State<VentasModule> {
                             value: 'transferencia',
                             child: Text('Transferencia Bancaria')),
                       ],
-                      onChanged: (val) => setDialogState(
-                          () => selectedMetodo = val ?? 'efectivo'),
+                      onChanged: submitting
+                          ? null
+                          : (val) => setDialogState(() {
+                                selectedMetodo = val ?? 'efectivo';
+                                validationError = null;
+                                if (selectedMetodo == 'efectivo') {
+                                  selectedEvidence = null;
+                                  evidencePreview = null;
+                                  evidenceSize = 0;
+                                }
+                              }),
                     ),
-                    TextField(
-                      controller: amountCtrl,
+                    TextFormField(
+                      initialValue: amountValue,
+                      enabled: !submitting,
                       keyboardType: TextInputType.number,
+                      onChanged: (value) => amountValue = value,
                       decoration:
                           const InputDecoration(labelText: 'Monto Recibido'),
                     ),
+                    if (selectedMetodo == 'transferencia') ...[
+                      const SizedBox(height: 16),
+                      const Align(
+                        alignment: Alignment.centerLeft,
+                        child: Text('Evidencia de transferencia *',
+                            style: TextStyle(fontWeight: FontWeight.bold)),
+                      ),
+                      const Align(
+                        alignment: Alignment.centerLeft,
+                        child: Text(
+                          'JPG, JPEG, PNG o WEBP · máximo 5 MB',
+                          style: TextStyle(fontSize: 12, color: Colors.grey),
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      OutlinedButton.icon(
+                        onPressed: submitting ? null : pickEvidence,
+                        icon: const Icon(Icons.add_photo_alternate_outlined),
+                        label: Text(selectedEvidence == null
+                            ? 'Seleccionar imagen'
+                            : 'Reemplazar imagen'),
+                      ),
+                      if (selectedEvidence != null) ...[
+                        const SizedBox(height: 8),
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            SizedBox(
+                              width: 64,
+                              height: 64,
+                              child: Image.memory(
+                                evidencePreview!,
+                                fit: BoxFit.cover,
+                                errorBuilder: (_, __, ___) => const Icon(
+                                    Icons.insert_drive_file_outlined),
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(selectedEvidence!.name,
+                                      maxLines: 2,
+                                      overflow: TextOverflow.ellipsis),
+                                  Text(
+                                      '${(evidenceSize / 1024).toStringAsFixed(1)} KB'),
+                                ],
+                              ),
+                            ),
+                            IconButton(
+                              tooltip: 'Quitar evidencia',
+                              onPressed: submitting
+                                  ? null
+                                  : () => setDialogState(() {
+                                        selectedEvidence = null;
+                                        evidencePreview = null;
+                                        evidenceSize = 0;
+                                      }),
+                              icon: const Icon(Icons.close),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ],
+                    if (validationError != null) ...[
+                      const SizedBox(height: 12),
+                      Text(validationError!,
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(color: Colors.red)),
+                    ],
                   ],
                 ),
-              );
-            },
-          ),
-          actions: [
-            TextButton(
-                onPressed: () => Navigator.pop(ctx),
-                child: const Text('Cancelar')),
-            ElevatedButton(
-              onPressed: () async {
-                final recibido = double.tryParse(amountCtrl.text) ?? 0.0;
-                if (recibido < double.parse(pedido['total'].toString())) {
-                  if (!mounted) return; AppDialog.show(context,
-                      title: 'Monto insuficiente',
-                      message:
-                          'El monto pagado debe ser mayor o igual al total.',
-                      type: DialogType.error);
-                  return;
-                }
-                Navigator.pop(ctx);
-                setState(() => _isLoading = true);
-                try {
-                  final headers = await _getHeaders();
-                  final res = await _client.post(
-                    Uri.parse(
-                        '$_baseUrl/api/v1/ventas/pagar/${pedido['id_pedido']}'),
-                    headers: headers,
-                    body: jsonEncode({
-                      'metodo_pago': selectedMetodo,
-                      'monto_pagado': recibido,
-                    }),
-                  );
-
-                  if (!mounted) return;
-
-                  if (res.statusCode == 201) {
-                    final venta = jsonDecode(res.body);
-                    _cargarPedidos();
-
-                    // Mostrar Proforma Digital resultante
-                    if (mounted) {
-                      _mostrarProformaDigital(venta);
-                    }
-                  } else {
-                    final err = jsonDecode(res.body)['detail'];
-                    if (!mounted) return; AppDialog.show(context,
-                        title: 'Error de Cobro',
-                        message: err ?? 'No se pudo registrar la venta.',
-                        type: DialogType.error);
-                  }
-                } catch (e) {
-                  // ignore
-                } finally {
-                  setState(() => _isLoading = false);
-                }
-              },
-              child: const Text('Completar Transacción'),
-            ),
-          ],
+              ),
+              actions: [
+                TextButton(
+                    onPressed:
+                        submitting ? null : () => Navigator.pop(ctx),
+                    child: const Text('Cancelar')),
+                ElevatedButton(
+                  onPressed: submitting ? null : submit,
+                  child: submitting
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Text('Completar Transacción'),
+                ),
+              ],
+            );
+          },
         );
       },
     );
+    if (!mounted || venta == null) return;
+    await _cargarPedidos();
+    if (mounted) {
+      _mostrarProformaDigital(venta);
+    }
   }
 
   void _mostrarProformaDigital(dynamic venta) {
@@ -2539,9 +2705,7 @@ class _ReportesModuleState extends State<ReportesModule> {
   List<dynamic> _ventas = [];
   List<dynamic> _pedidos = [];
   List<dynamic> _usuarios = [];
-  List<dynamic> _productos = [];
-
-  int _productosConAlerta = 0;
+  List<dynamic> _productosEnAlerta = [];
   bool _isLoading = false;
   String? _loadError;
 
@@ -2645,12 +2809,22 @@ class _ReportesModuleState extends State<ReportesModule> {
         if (pedidosCargados != null) _pedidos = pedidosCargados;
         if (usuariosCargados != null) _usuarios = usuariosCargados;
         if (productosCargados != null) {
-          _productos = productosCargados;
-          _productosConAlerta = _productos.where((p) {
-            final stock = double.tryParse(p['stock_actual']?.toString() ?? '0') ?? 0;
-            final min = double.tryParse(p['stock_minimo']?.toString() ?? '0') ?? 0;
-            return stock < min;
-          }).length;
+          final alertas = productosCargados.where((p) {
+            if (p is! Map) return false;
+            final stock = double.tryParse(p['stock_actual']?.toString() ?? '');
+            final minimo = double.tryParse(p['stock_minimo']?.toString() ?? '');
+            return stock != null && minimo != null && stock < minimo;
+          }).toList(growable: false);
+          alertas.sort((a, b) {
+            final faltanteA = _cantidadFaltante(a as Map);
+            final faltanteB = _cantidadFaltante(b as Map);
+            final porFaltante = faltanteB.compareTo(faltanteA);
+            if (porFaltante != 0) return porFaltante;
+            return (a['nombre']?.toString() ?? '').toLowerCase().compareTo(
+                  (b['nombre']?.toString() ?? '').toLowerCase(),
+                );
+          });
+          _productosEnAlerta = alertas;
         }
 
         if (ventasCargadas == null || pedidosCargados == null || usuariosCargados == null) {
@@ -2671,6 +2845,97 @@ class _ReportesModuleState extends State<ReportesModule> {
       total += double.tryParse(v['monto_pagado']?.toString() ?? '0') ?? 0;
     }
     return total;
+  }
+
+  double _cantidadFaltante(Map producto) {
+    final stock = double.tryParse(producto['stock_actual']?.toString() ?? '') ?? 0;
+    final minimo = double.tryParse(producto['stock_minimo']?.toString() ?? '') ?? 0;
+    return math.max(minimo - stock, 0).toDouble();
+  }
+
+  String _numeroStock(dynamic value) {
+    final number = double.tryParse(value?.toString() ?? '') ?? 0;
+    return number == number.roundToDouble()
+        ? number.toInt().toString()
+        : number.toStringAsFixed(2);
+  }
+
+  void _mostrarProductosEnAlerta() {
+    showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+        title: Text('Productos en alerta (${_productosEnAlerta.length})'),
+        content: SizedBox(
+          width: 520,
+          height: _productosEnAlerta.isEmpty
+              ? 48
+              : math.min(_productosEnAlerta.length * 150, 500).toDouble(),
+          child: _productosEnAlerta.isEmpty
+              ? const Text('No hay productos con stock bajo')
+              : ListView.separated(
+                  itemCount: _productosEnAlerta.length,
+                  separatorBuilder: (_, __) => const Divider(),
+                  itemBuilder: (_, index) {
+                    final producto = _productosEnAlerta[index] as Map;
+                    final unidad = producto['unidad_medida']?.toString() ?? '';
+                    final imageUrl = producto['imagen_url']?.toString() ?? '';
+                    return Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        SizedBox(
+                          width: 52,
+                          height: 52,
+                          child: imageUrl.isEmpty
+                              ? const Icon(Icons.inventory_2_outlined)
+                              : Image.network(
+                                  imageUrl,
+                                  fit: BoxFit.cover,
+                                  errorBuilder: (_, __, ___) =>
+                                      const Icon(Icons.inventory_2_outlined),
+                                ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                producto['nombre']?.toString() ??
+                                    'Producto sin nombre',
+                                style: const TextStyle(
+                                    fontWeight: FontWeight.bold),
+                              ),
+                              Text(
+                                  'Código: ${producto['codigo_producto'] ?? 'N/A'}'),
+                              Text(
+                                  'Tipo: ${producto['tipo_producto'] ?? 'N/A'}'),
+                              Text(
+                                  'Stock actual: ${_numeroStock(producto['stock_actual'])} $unidad'),
+                              Text(
+                                  'Mínimo: ${_numeroStock(producto['stock_minimo'])} $unidad'),
+                              Text(
+                                'Faltan: ${_numeroStock(_cantidadFaltante(producto))} $unidad',
+                                style: const TextStyle(
+                                    fontWeight: FontWeight.bold,
+                                    color: Colors.orange),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    );
+                  },
+                ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('Cerrar'),
+          ),
+        ],
+      ),
+    );
   }
 
   String _getOptionForUser(String id) {
@@ -2735,6 +3000,21 @@ class _ReportesModuleState extends State<ReportesModule> {
                           Text('Fecha: ${ventaAsociada['fecha_venta']?.toString().substring(0, 10) ?? 'N/A'}'),
                           Text('Método de pago: ${ventaAsociada['metodo_pago'] ?? 'N/A'}'),
                           Text('Monto pagado: \$${ventaAsociada['monto_pagado'] ?? '0.0'}'),
+                          if (ventaAsociada['tiene_evidencia'] == true)
+                            Align(
+                              alignment: Alignment.centerLeft,
+                              child: TextButton.icon(
+                                onPressed: () => showPrivateEvidenceDialog(
+                                  context: dialogContext,
+                                  client: _client,
+                                  baseUrl: _baseUrl,
+                                  idVenta: ventaAsociada['id_venta'].toString(),
+                                  headersProvider: _getHeaders,
+                                ),
+                                icon: const Icon(Icons.image_outlined),
+                                label: const Text('Mostrar evidencia'),
+                              ),
+                            ),
                         ],
 
                         const SizedBox(height: 16),
@@ -2855,7 +3135,15 @@ class _ReportesModuleState extends State<ReportesModule> {
                   builder: (context, constraints) {
                     final kpi1 = _kpiCard(title: 'Total Recaudado', value: '\$${_totalRecaudado.toStringAsFixed(2)}', color: Colors.green, icon: Icons.payments, isDark: isDark);
                     final kpi2 = _kpiCard(title: 'Ventas Realizadas', value: '${_ventas.length}', color: Colors.blue, icon: Icons.shopping_cart, isDark: isDark);
-                    final kpi3 = _kpiCard(title: 'Productos en Alerta', value: '$_productosConAlerta', color: Colors.orange, icon: Icons.warning, isDark: isDark);
+                    final kpi3 = _kpiCard(
+                      title: 'Productos en Alerta',
+                      value: '${_productosEnAlerta.length}',
+                      color: Colors.orange,
+                      icon: Icons.warning,
+                      isDark: isDark,
+                      actionLabel: 'Ver productos',
+                      onTap: _mostrarProductosEnAlerta,
+                    );
 
                     if (constraints.maxWidth < 360) {
                       return Column(
@@ -3035,28 +3323,64 @@ class _ReportesModuleState extends State<ReportesModule> {
                       final fullName = u != null ? getNombreCompletoUsuario(u) : 'Usuario no disponible';
                       final username = u != null ? '@${u['username']}' : '';
 
+                      final tieneEvidencia = v['tiene_evidencia'] == true;
                       return Card(
                         color: isDark ? Colors.white.withOpacity(0.04) : Colors.white,
                         margin: const EdgeInsets.only(bottom: 12),
                         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-                        child: InkWell(
-                          borderRadius: BorderRadius.circular(16),
-                          onTap: () {
-                            Map<String, dynamic>? pedidoCompleto;
-                            if (vPed is Map && vPed.containsKey('detalles')) {
-                              pedidoCompleto = vPed as Map<String, dynamic>;
-                            } else if (vPed is Map) {
-                              pedidoCompleto = resolverPedido(vPed['id_pedido']?.toString(), _pedidos);
-                            }
-                            if (pedidoCompleto != null) {
-                              _abrirDetalle(pedidoCompleto, v);
-                            }
-                          },
-                          child: ListTile(
-                            leading: const Icon(Icons.payment, color: Color(0xFF10B981), size: 32),
-                            title: Text('Transacción #${v['id_venta']?.toString().substring(0, 8) ?? 'N/A'} - $fullName $username', style: const TextStyle(fontWeight: FontWeight.bold)),
-                            subtitle: Text('Fecha: ${v['fecha_venta']?.toString().substring(0, 10) ?? 'N/A'} | Método de pago: ${v['metodo_pago'] ?? 'N/A'}'),
-                            trailing: Text('\$${v['monto_pagado'] ?? '0.0'}', style: const TextStyle(fontWeight: FontWeight.bold)),
+                        child: Padding(
+                          padding: const EdgeInsets.all(12),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              InkWell(
+                                borderRadius: BorderRadius.circular(12),
+                                onTap: () {
+                                  Map<String, dynamic>? pedidoCompleto;
+                                  if (vPed is Map && vPed.containsKey('detalles')) {
+                                    pedidoCompleto = vPed as Map<String, dynamic>;
+                                  } else if (vPed is Map) {
+                                    pedidoCompleto = resolverPedido(vPed['id_pedido']?.toString(), _pedidos);
+                                  }
+                                  if (pedidoCompleto != null) {
+                                    _abrirDetalle(pedidoCompleto, v);
+                                  }
+                                },
+                                child: Row(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    const Icon(Icons.payment, color: Color(0xFF10B981), size: 32),
+                                    const SizedBox(width: 12),
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment: CrossAxisAlignment.start,
+                                        children: [
+                                          Text('Transacción #${v['id_venta']?.toString().substring(0, 8) ?? 'N/A'} - $fullName $username', style: const TextStyle(fontWeight: FontWeight.bold)),
+                                          Text('Fecha: ${v['fecha_venta']?.toString().substring(0, 10) ?? 'N/A'}'),
+                                          Text('Método: ${v['metodo_pago'] ?? 'N/A'}'),
+                                          Text('\$${v['monto_pagado'] ?? '0.0'}', style: const TextStyle(fontWeight: FontWeight.bold)),
+                                        ],
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              if (tieneEvidencia)
+                                Align(
+                                  alignment: Alignment.centerLeft,
+                                  child: TextButton.icon(
+                                    onPressed: () => showPrivateEvidenceDialog(
+                                      context: context,
+                                      client: _client,
+                                      baseUrl: _baseUrl,
+                                      idVenta: v['id_venta'].toString(),
+                                      headersProvider: _getHeaders,
+                                    ),
+                                    icon: const Icon(Icons.image_outlined),
+                                    label: const Text('Mostrar evidencia'),
+                                  ),
+                                ),
+                            ],
                           ),
                         ),
                       );
@@ -3076,23 +3400,30 @@ class _ReportesModuleState extends State<ReportesModule> {
     required Color color,
     required IconData icon,
     required bool isDark,
+    String? actionLabel,
+    VoidCallback? onTap,
   }) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 16),
-      decoration: BoxDecoration(
-        color: isDark ? Colors.white.withOpacity(0.04) : Colors.white,
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
         borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: color.withOpacity(0.3)),
-      ),
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          decoration: BoxDecoration(
+            color: isDark ? Colors.white.withOpacity(0.04) : Colors.white,
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: color.withOpacity(0.3)),
+          ),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
           Container(
             padding: const EdgeInsets.all(8),
             decoration: BoxDecoration(color: color.withOpacity(0.12), shape: BoxShape.circle),
             child: Icon(icon, color: color, size: 20),
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 6),
           Text(
             title,
             textAlign: TextAlign.center,
@@ -3108,7 +3439,13 @@ class _ReportesModuleState extends State<ReportesModule> {
             overflow: TextOverflow.ellipsis,
             style: GoogleFonts.inter(fontSize: 16, fontWeight: FontWeight.bold),
           ),
-        ],
+          if (actionLabel != null) ...[
+            const SizedBox(height: 4),
+            Text(actionLabel, style: TextStyle(color: color, fontSize: 12, fontWeight: FontWeight.w600)),
+          ],
+            ],
+          ),
+        ),
       ),
     );
   }
