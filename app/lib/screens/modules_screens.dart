@@ -2442,6 +2442,7 @@ class _VentasModuleState extends State<VentasModule> {
     String selectedMetodo = 'efectivo';
     String amountValue = pedido['total'].toString();
     XFile? selectedEvidence;
+    String? selectedEvidenceName;
     Uint8List? evidencePreview;
     int evidenceSize = 0;
     String? validationError;
@@ -2482,6 +2483,8 @@ class _VentasModuleState extends State<VentasModule> {
                   }
                   setDialogState(() {
                     selectedEvidence = picked;
+                    selectedEvidenceName =
+                        normalizePaymentEvidenceFilename(picked.name);
                     evidencePreview = bytes;
                     evidenceSize = length;
                     validationError = null;
@@ -2533,7 +2536,7 @@ class _VentasModuleState extends State<VentasModule> {
                     request.files.add(http.MultipartFile.fromBytes(
                       'evidencia',
                       bytes,
-                      filename: selectedEvidence!.name,
+                      filename: selectedEvidenceName!,
                     ));
                   }
                   final streamed = await _client.send(request);
@@ -2634,6 +2637,7 @@ class _VentasModuleState extends State<VentasModule> {
                                 validationError = null;
                                 if (selectedMetodo == 'efectivo') {
                                   selectedEvidence = null;
+                                  selectedEvidenceName = null;
                                   evidencePreview = null;
                                   evidenceSize = 0;
                                 }
@@ -2689,7 +2693,7 @@ class _VentasModuleState extends State<VentasModule> {
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  Text(selectedEvidence!.name,
+                                  Text(selectedEvidenceName!,
                                       maxLines: 2,
                                       overflow: TextOverflow.ellipsis),
                                   Text(
@@ -2703,6 +2707,7 @@ class _VentasModuleState extends State<VentasModule> {
                                   ? null
                                   : () => setDialogState(() {
                                         selectedEvidence = null;
+                                        selectedEvidenceName = null;
                                         evidencePreview = null;
                                         evidenceSize = 0;
                                       }),

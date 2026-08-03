@@ -147,6 +147,31 @@ Future<void> _tapVisible(WidgetTester tester, Finder finder) async {
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({'af_token': 'pay-token'}));
 
+  group('normalización multiplataforma del nombre', () {
+    for (final path in [
+      r'C:\private\evidencia.png',
+      'C:/private/evidencia.png',
+      '/home/user/evidencia.png',
+      'evidencia.png',
+    ]) {
+      test('$path devuelve solo evidencia.png', () {
+        expect(normalizePaymentEvidenceFilename(path), 'evidencia.png');
+      });
+    }
+
+    test('elimina CR, LF y otros caracteres de control', () {
+      expect(
+        normalizePaymentEvidenceFilename('C:/private/evi\rden\ncia.png'),
+        'evidencia.png',
+      );
+    });
+
+    test('nombre vacío o sin segmento usa fallback controlado', () {
+      expect(normalizePaymentEvidenceFilename(''), 'evidencia');
+      expect(normalizePaymentEvidenceFilename('C:/private/'), 'evidencia');
+    });
+  });
+
   testWidgets('efectivo oculta selector y envía multipart sin archivo',
       (tester) async {
     final client = _PaymentClient();
@@ -193,6 +218,7 @@ void main() {
       tester.widgetList<Text>(find.byType(Text)).map((text) => text.data),
       contains('evidencia.png'),
     );
+    expect(find.text(r'C:\private\evidencia.png'), findsNothing);
     await tester.tap(find.text('Completar Transacción'));
     await tester.pumpAndSettle();
 
@@ -201,6 +227,7 @@ void main() {
     expect(request.files, hasLength(1));
     expect(request.files.single.field, 'evidencia');
     expect(request.files.single.filename, 'evidencia.png');
+    expect(request.files.single.filename, isNot(contains(r'C:\private')));
     expect(request.fields.values.where((v) => v.contains(r'\')), isEmpty);
     expect(request.headers['Authorization'], 'Bearer pay-token');
     expect(request.headers['Content-Type'], isNot('application/json'));
@@ -231,6 +258,7 @@ void main() {
     await _tapVisible(tester, find.text('Seleccionar imagen'));
     await _tapVisible(tester, find.text('Reemplazar imagen'));
     expect(find.text('evidencia.png'), findsOneWidget);
+    expect(find.text(r'C:\private\evidencia.png'), findsNothing);
 
     await tester.tap(find.text('Transferencia Bancaria').last);
     await tester.pumpAndSettle();
@@ -274,6 +302,7 @@ void main() {
 
     await _tapVisible(tester, find.text('Seleccionar imagen'));
     expect(find.text('reemplazo.webp'), findsOneWidget);
+    expect(find.text(r'C:\private\reemplazo.webp'), findsNothing);
     await tester.tap(find.text('Cancelar'));
     await tester.pumpAndSettle();
 
