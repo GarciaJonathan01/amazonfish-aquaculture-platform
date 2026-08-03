@@ -3,7 +3,9 @@ AmazonFish Backend – Aplicación Principal FastAPI
 Sistema de Gestión Acuícola | GR09 | Construcción y Evolución de Software
 """
 from fastapi import FastAPI
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
 from database import engine, Base
 from routers import auth, personas, usuarios, roles, proveedores, productos_acuicola, pedidos, ventas, configuracion
@@ -39,6 +41,20 @@ app = FastAPI(
     redoc_url="/api/redoc",
     openapi_url="/api/openapi.json",
 )
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_exception_handler(_, exc: RequestValidationError):
+    """Evita reflejar contraseñas en errores 422 sin alterar otros campos."""
+    sanitized_errors = []
+    for error in exc.errors():
+        sanitized = dict(error)
+        location = sanitized.get("loc", ())
+        if any(part in {"password", "new_password"} for part in location):
+            sanitized.pop("input", None)
+            sanitized.pop("ctx", None)
+        sanitized_errors.append(sanitized)
+    return JSONResponse(status_code=422, content={"detail": sanitized_errors})
 
 # ── CORS ──────────────────────────────────────────────────────────
 app.add_middleware(

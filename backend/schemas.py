@@ -9,6 +9,20 @@ from decimal import Decimal
 from uuid import UUID
 
 UUID_STR = Union[UUID, str]
+PASSWORD_SPECIAL_CHARACTERS = r"""!@#$%^&*()_+-=[]{}|;:'",.<>/?\`~"""
+
+
+def validate_password_strength(value: str) -> str:
+    """Valida nuevas contraseñas sin modificar el valor recibido."""
+    if len(value) < 8:
+        raise ValueError("La contraseña debe tener al menos 8 caracteres")
+    if not any("0" <= character <= "9" for character in value):
+        raise ValueError("La contraseña debe incluir al menos un número")
+    if not any(character in PASSWORD_SPECIAL_CHARACTERS for character in value):
+        raise ValueError(
+            "La contraseña debe incluir al menos un carácter especial"
+        )
+    return value
 
 
 # ════════════════════════════════════════════════════════════════
@@ -106,15 +120,20 @@ class UsuarioCreate(UsuarioBase):
     @field_validator("password")
     @classmethod
     def password_strength(cls, v: str) -> str:
-        if len(v) < 8:
-            raise ValueError("La contraseña debe tener al menos 8 caracteres")
-        return v
+        return validate_password_strength(v)
 
 
 class UsuarioUpdate(BaseModel):
     username: Optional[str] = None
     estado: Optional[bool] = None
     password: Optional[str] = None
+
+    @field_validator("password")
+    @classmethod
+    def password_strength(cls, v: Optional[str]) -> Optional[str]:
+        if v is None:
+            return None
+        return validate_password_strength(v)
 
 
 class UsuarioResponse(UsuarioBase):
@@ -361,9 +380,7 @@ class PublicRegisterRequest(BaseModel):
     @field_validator("password")
     @classmethod
     def password_strength(cls, v: str) -> str:
-        if len(v) < 8:
-            raise ValueError("La contraseña debe tener al menos 8 caracteres")
-        return v
+        return validate_password_strength(v)
 
 
 class PasswordRecoveryRequest(BaseModel):
@@ -375,7 +392,5 @@ class PasswordRecoveryRequest(BaseModel):
     @field_validator("new_password")
     @classmethod
     def password_strength(cls, v: str) -> str:
-        if len(v) < 8:
-            raise ValueError("La nueva contraseña debe tener al menos 8 caracteres")
-        return v
+        return validate_password_strength(v)
 

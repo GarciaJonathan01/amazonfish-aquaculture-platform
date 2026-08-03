@@ -35,7 +35,7 @@ class TestUsuarios:
         resp = client.post("/api/v1/usuarios/", json={
             "id_persona": id_p,
             "username": "nuevo_vendedor",
-            "password": "password123",
+            "password": "password123!",
         }, headers=auth_headers)
         assert resp.status_code == 201
         body = resp.json()
@@ -57,7 +57,7 @@ class TestUsuarios:
         resp = client.post("/api/v1/usuarios/", json={
             "id_persona": "persona-no-existe",
             "username": "sin_persona",
-            "password": "password123",
+            "password": "password123!",
         }, headers=auth_headers)
         assert resp.status_code == 404
 
@@ -67,7 +67,7 @@ class TestUsuarios:
         resp = client.post("/api/v1/usuarios/", json={
             "id_persona": "persona-test-001",
             "username": "otro_usuario",
-            "password": "password123",
+            "password": "password123!",
         }, headers=auth_headers)
         assert resp.status_code == 400
 
@@ -77,7 +77,7 @@ class TestUsuarios:
         resp = client.post("/api/v1/usuarios/", json={
             "id_persona": id_p,
             "username": "admin_test",  # ya existe en seed
-            "password": "password123",
+            "password": "password123!",
         }, headers=auth_headers)
         assert resp.status_code == 400
 
@@ -95,7 +95,7 @@ class TestUsuarios:
         create = client.post("/api/v1/usuarios/", json={
             "id_persona": id_p,
             "username": "user_to_delete",
-            "password": "password123",
+            "password": "password123!",
         }, headers=auth_headers)
         assert create.status_code == 201
         id_u = create.json()["id_usuario"]

@@ -2,7 +2,10 @@
 AmazonFish – Router: Roles
 CRUD de roles + asignación/remoción de roles a usuarios.
 """
-from fastapi import APIRouter, Depends, HTTPException, status
+from datetime import datetime
+
+from fastapi import APIRouter, Depends, HTTPException, Response, status
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from typing import List
 
@@ -84,6 +87,7 @@ def eliminar_rol(
 @router.post("/asignar", response_model=UsuarioRolResponse, status_code=status.HTTP_201_CREATED)
 def asignar_rol(
     datos: AsignarRolSchema,
+    response: Response,
     db: Session = Depends(get_db),
     _: dict = Depends(get_current_user),
 ):
@@ -96,15 +100,36 @@ def asignar_rol(
     existente = db.query(UsuarioRol).filter(
         UsuarioRol.id_usuario == datos.id_usuario,
         UsuarioRol.id_rol == datos.id_rol,
-        UsuarioRol.estado == True,
     ).first()
     if existente:
-        raise HTTPException(status_code=400, detail="El rol ya está asignado a este usuario.")
+        response.status_code = status.HTTP_200_OK
+        if existente.estado:
+            return existente
+
+        existente.estado = True
+        existente.fecha_asignacion = datetime.utcnow()
+        try:
+            db.commit()
+            db.refresh(existente)
+        except IntegrityError:
+            db.rollback()
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="No se pudo reactivar la asignación de rol.",
+            )
+        return existente
 
     asignacion = UsuarioRol(id_usuario=datos.id_usuario, id_rol=datos.id_rol)
     db.add(asignacion)
-    db.commit()
-    db.refresh(asignacion)
+    try:
+        db.commit()
+        db.refresh(asignacion)
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="No se pudo crear la asignación de rol.",
+        )
     return asignacion
 
 
