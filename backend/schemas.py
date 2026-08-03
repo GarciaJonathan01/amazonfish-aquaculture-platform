@@ -9,7 +9,7 @@ from decimal import Decimal
 from uuid import UUID
 
 UUID_STR = Union[UUID, str]
-PASSWORD_SPECIAL_CHARACTERS = r"""!@#$%^&*()_+-=[]{}|;:'",.<>/?\`~"""
+REQUIRED_SPECIAL_CHARACTERS = r"""!@#$%^&*()_+-=[]{}|;:'",.<>/?\`~"""
 
 
 def validate_password_strength(value: str) -> str:
@@ -18,7 +18,7 @@ def validate_password_strength(value: str) -> str:
         raise ValueError("La contraseña debe tener al menos 8 caracteres")
     if not any("0" <= character <= "9" for character in value):
         raise ValueError("La contraseña debe incluir al menos un número")
-    if not any(character in PASSWORD_SPECIAL_CHARACTERS for character in value):
+    if not any(character in REQUIRED_SPECIAL_CHARACTERS for character in value):
         raise ValueError(
             "La contraseña debe incluir al menos un carácter especial"
         )
