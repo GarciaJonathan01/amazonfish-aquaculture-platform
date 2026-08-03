@@ -328,6 +328,11 @@ class Venta(Base):
     metodo_pago = Column(String(20), nullable=False)  # efectivo | transferencia
     fecha_venta = Column(DateTime, default=datetime.utcnow)
     monto_pagado = Column(Numeric(10, 2), nullable=False)
+    evidencia_path = Column(Text, nullable=True)
 
     pedido = relationship("Pedido", back_populates="venta")
+
+    @property
+    def tiene_evidencia(self) -> bool:
+        return bool(self.evidencia_path)
 

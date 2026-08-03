@@ -41,7 +41,7 @@ def test_registrar_pago_exitoso_y_descuento_stock(client, db, auth_headers):
         "metodo_pago": "efectivo",
         "monto_pagado": 60.0
     }
-    resp = client.post(f"/api/v1/ventas/pagar/{ped.id_pedido}", json=payload, headers=auth_headers)
+    resp = client.post(f"/api/v1/ventas/pagar/{ped.id_pedido}", data=payload, headers=auth_headers)
     assert resp.status_code == 201
     
     # 4. Verificar que se creó la venta y el stock se redujo
@@ -85,10 +85,10 @@ def test_registrar_pago_insuficiente_stock_falla(client, db, auth_headers):
 
     # 3. Pagar el pedido (debería fallar con HTTP 400 por falta de stock)
     payload = {
-        "metodo_pago": "transferencia",
+        "metodo_pago": "efectivo",
         "monto_pagado": 60.0
     }
-    resp = client.post(f"/api/v1/ventas/pagar/{ped.id_pedido}", json=payload, headers=auth_headers)
+    resp = client.post(f"/api/v1/ventas/pagar/{ped.id_pedido}", data=payload, headers=auth_headers)
     assert resp.status_code == 400
     assert "Stock insuficiente" in resp.json()["detail"]
 
@@ -103,7 +103,7 @@ def test_registrar_pago_pedido_no_encontrado(client, auth_headers):
         "metodo_pago": "efectivo",
         "monto_pagado": 10.0
     }
-    resp = client.post("/api/v1/ventas/pagar/00000000-0000-0000-0000-000000000000", json=payload, headers=auth_headers)
+    resp = client.post("/api/v1/ventas/pagar/00000000-0000-0000-0000-000000000000", data=payload, headers=auth_headers)
     assert resp.status_code == 404
 
 def test_registrar_pago_pedido_no_borrador(client, db, auth_headers):
@@ -120,7 +120,7 @@ def test_registrar_pago_pedido_no_borrador(client, db, auth_headers):
         "metodo_pago": "efectivo",
         "monto_pagado": 10.0
     }
-    resp = client.post(f"/api/v1/ventas/pagar/{ped.id_pedido}", json=payload, headers=auth_headers)
+    resp = client.post(f"/api/v1/ventas/pagar/{ped.id_pedido}", data=payload, headers=auth_headers)
     assert resp.status_code == 400
     assert "Solo se pueden pagar borradores" in resp.json()["detail"]
 
@@ -160,7 +160,7 @@ def test_registrar_pago_producto_inactivo_falla(client, db, auth_headers):
         "metodo_pago": "efectivo",
         "monto_pagado": 20.0
     }
-    resp = client.post(f"/api/v1/ventas/pagar/{ped.id_pedido}", json=payload, headers=auth_headers)
+    resp = client.post(f"/api/v1/ventas/pagar/{ped.id_pedido}", data=payload, headers=auth_headers)
     assert resp.status_code == 400
     assert "está inactivo" in resp.json()["detail"]
 
