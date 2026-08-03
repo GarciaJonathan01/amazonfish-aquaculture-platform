@@ -195,7 +195,7 @@ def test_pago_conserva_valores_historicos(client, db, auth_headers):
     client.put("/api/v1/configuracion/descuento-volumen", json={"porcentaje_descuento": 10.0}, headers=auth_headers)
     
     pay_payload = {"metodo_pago": "efectivo", "monto_pagado": total}
-    resp_pay = client.post(f"/api/v1/ventas/pagar/{id_pedido}", json=pay_payload, headers=auth_headers)
+    resp_pay = client.post(f"/api/v1/ventas/pagar/{id_pedido}", data=pay_payload, headers=auth_headers)
     assert resp_pay.status_code == 201
     
     # El descuento_aplicado debe seguir siendo 5.0, no 10.0

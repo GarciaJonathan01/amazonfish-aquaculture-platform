@@ -46,11 +46,20 @@ void main() {
     String? customBody,
     int putStatus = 200,
     String? putBody,
+    List<http.Response>? configResponses,
   }) {
     requestLog.clear();
+    var configResponseIndex = 0;
     return MockClient((request) async {
       requestLog.add(request);
       if (request.method == 'GET' && request.url.path == configPath) {
+        if (configResponses != null) {
+          final index = configResponseIndex < configResponses.length
+              ? configResponseIndex
+              : configResponses.length - 1;
+          configResponseIndex++;
+          return configResponses[index];
+        }
         if (customBody != null) {
           return http.Response(customBody, configStatus);
         }
@@ -107,7 +116,7 @@ void main() {
     await tester.pumpWidget(createTestApp(client));
     await tester.pumpAndSettle();
 
-    expect(find.text('5% al superar 30 unidades'), findsOneWidget);
+    expect(find.text('Descuento 5% desde 31 u.'), findsOneWidget);
     await tester.tap(find.byIcon(Icons.settings));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField).last, '9.5');
@@ -116,7 +125,7 @@ void main() {
 
     expect(find.text('Guardar'), findsOneWidget);
     expect(find.text(visibleMessage), findsOneWidget);
-    expect(find.text('5% al superar 30 unidades'), findsOneWidget);
+    expect(find.text('Descuento 5% desde 31 u.'), findsOneWidget);
     final puts = requestLog.where((request) => request.method == 'PUT').toList();
     expect(puts, hasLength(1));
     expect(puts.single.url.path, configPath);
@@ -134,6 +143,8 @@ void main() {
 
       expect(find.byIcon(Icons.settings), findsOneWidget);
       expect(find.byTooltip('Configurar descuento'), findsOneWidget);
+      expect(find.byIcon(Icons.refresh), findsNothing);
+      expect(find.byTooltip('Reintentar política de descuento'), findsNothing);
     });
 
     testWidgets('Vendedor no ve el botón ni por Semantics', (tester) async {
@@ -145,6 +156,8 @@ void main() {
 
       expect(find.byIcon(Icons.settings), findsNothing);
       expect(find.byTooltip('Configurar descuento'), findsNothing);
+      expect(find.byIcon(Icons.refresh), findsNothing);
+      expect(find.byTooltip('Reintentar política de descuento'), findsNothing);
     });
 
     testWidgets('Socio no ve el botón ni por Semantics', (tester) async {
@@ -156,6 +169,30 @@ void main() {
 
       expect(find.byIcon(Icons.settings), findsNothing);
       expect(find.byTooltip('Configurar descuento'), findsNothing);
+      expect(find.byIcon(Icons.refresh), findsNothing);
+      expect(find.byTooltip('Reintentar política de descuento'), findsNothing);
+    });
+
+    testWidgets('Administrador ve engranaje aunque la política no esté disponible',
+        (tester) async {
+      configureView(tester);
+      SharedPreferences.setMockInitialValues({
+        'af_token': 'fake',
+        'af_roles': ['administrador'],
+      });
+      final client = createTrackingMock({}, 500);
+      await tester.pumpWidget(createTestApp(client));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Descuento · cálculo al crear pedido'), findsOneWidget);
+      expect(find.byIcon(Icons.settings), findsOneWidget);
+      expect(find.byTooltip('Configurar descuento'), findsOneWidget);
+      expect(find.byIcon(Icons.refresh), findsNothing);
+      expect(find.byTooltip('Reintentar política de descuento'), findsNothing);
+
+      await tester.tap(find.byTooltip('Configurar descuento'));
+      await tester.pumpAndSettle();
+      expect(find.text('Política de descuento por volumen'), findsOneWidget);
     });
   });
 
@@ -226,7 +263,7 @@ void main() {
 
       // Exito cierra el diálogo y actualiza la tarjeta
       expect(find.text('Guardar'), findsNothing);
-      expect(find.text('5% al superar 30 unidades'), findsOneWidget);
+      expect(find.text('Descuento 5% desde 31 u.'), findsOneWidget);
     });
   });
 
@@ -238,9 +275,17 @@ void main() {
       await tester.pumpWidget(createTestApp(client));
       await tester.pumpAndSettle();
 
-      // Agregar al carrito
-      await tester.tap(find.byIcon(Icons.add_circle_outline).first);
+      // Agregar más de 30 unidades al carrito.
+      final addProduct = find.byIcon(Icons.add_circle_outline).first;
+      for (var i = 0; i < 31; i++) {
+        await tester.tap(addProduct);
+        await tester.pump();
+      }
       await tester.pumpAndSettle();
+
+      expect(find.text('Descuento:'), findsNothing);
+      expect(find.text('Subtotal:'), findsOneWidget);
+      expect(find.text('Total:'), findsOneWidget);
 
       await tester.tap(find.text('Crear Pedido Borrador'));
       await tester.pumpAndSettle();
@@ -316,28 +361,85 @@ void main() {
       final client = createTrackingMock({}, 401);
       await tester.pumpWidget(createTestApp(client));
       await tester.pumpAndSettle();
-      expect(find.text('La política será calculada por el servidor al crear el pedido.'), findsOneWidget);
+      expect(
+        requestLog.where(
+          (request) =>
+              request.method == 'GET' && request.url.path == configPath,
+        ),
+        hasLength(2),
+      );
+      expect(find.text('Descuento · cálculo al crear pedido'), findsOneWidget);
+      expect(
+        find.text('La política será calculada por el servidor al crear el pedido.'),
+        findsNothing,
+      );
+      expect(find.byIcon(Icons.refresh), findsNothing);
+      expect(find.byTooltip('Reintentar política de descuento'), findsNothing);
+      expect(
+        tester.getSize(find.byKey(const Key('volumeDiscountCard'))).height,
+        inInclusiveRange(48, 60),
+      );
+
+      await tester.tap(find.byKey(const Key('volumeDiscountCard')));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('La política será calculada por el servidor al crear el pedido.'),
+        findsOneWidget,
+      );
     });
+
+    testWidgets('Falla inicial y segundo intento exitoso hacen dos GET',
+        (tester) async {
+      configureView(tester);
+      final client = createTrackingMock(
+        {},
+        500,
+        configResponses: [
+          http.Response('', 500),
+          http.Response(
+            jsonEncode({
+              'cantidad_umbral': 30,
+              'porcentaje_descuento': 5,
+              'activo': true,
+            }),
+            200,
+          ),
+        ],
+      );
+      await tester.pumpWidget(createTestApp(client));
+      await tester.pumpAndSettle();
+
+      expect(
+        requestLog.where(
+          (request) =>
+              request.method == 'GET' && request.url.path == configPath,
+        ),
+        hasLength(2),
+      );
+      expect(find.text('Descuento 5% desde 31 u.'), findsOneWidget);
+      expect(find.byTooltip('Reintentar política de descuento'), findsNothing);
+    });
+
     testWidgets('Falla 500', (tester) async {
       configureView(tester);
       final client = createTrackingMock({}, 500);
       await tester.pumpWidget(createTestApp(client));
       await tester.pumpAndSettle();
-      expect(find.text('La política será calculada por el servidor al crear el pedido.'), findsOneWidget);
+      expect(find.text('Descuento · cálculo al crear pedido'), findsOneWidget);
     });
     testWidgets('JSON inválido', (tester) async {
       configureView(tester);
       final client = createTrackingMock({}, 200, customBody: 'invalid');
       await tester.pumpWidget(createTestApp(client));
       await tester.pumpAndSettle();
-      expect(find.text('La política será calculada por el servidor al crear el pedido.'), findsOneWidget);
+      expect(find.text('Descuento · cálculo al crear pedido'), findsOneWidget);
     });
     testWidgets('Respuesta sin campos', (tester) async {
       configureView(tester);
       final client = createTrackingMock({'other': 1}, 200);
       await tester.pumpWidget(createTestApp(client));
       await tester.pumpAndSettle();
-      expect(find.text('La política será calculada por el servidor al crear el pedido.'), findsOneWidget);
+      expect(find.text('Descuento · cálculo al crear pedido'), findsOneWidget);
     });
 
     testWidgets('Sin token no envía Bearer null', (tester) async {
@@ -347,11 +449,15 @@ void main() {
       await tester.pumpWidget(createTestApp(client));
       await tester.pumpAndSettle();
 
-      final configGet = requestLog.singleWhere(
+      final configGets = requestLog.where(
         (request) =>
             request.method == 'GET' && request.url.path == configPath,
       );
-      expect(configGet.headers['authorization'], isNull);
+      expect(configGets, hasLength(2));
+      expect(
+        configGets.every((request) => request.headers['authorization'] == null),
+        isTrue,
+      );
       expect(
         requestLog.expand((request) => request.headers.values),
         isNot(contains('Bearer null')),
@@ -368,6 +474,17 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(requestLog.length, 2);
+      expect(requestLog[0].method, 'GET');
+      expect(requestLog[0].url.path, '/api/v1/productos/');
+      expect(requestLog[1].method, 'GET');
+      expect(requestLog[1].url.path, configPath);
+      expect(
+        requestLog.where(
+          (request) =>
+              request.method == 'GET' && request.url.path == configPath,
+        ),
+        hasLength(1),
+      );
 
       // Búsqueda
       await tester.enterText(find.byType(TextField).first, 'Prod');
@@ -405,17 +522,20 @@ void main() {
       for(int i=0; i<10; i++) { await tester.tap(addP2); await tester.pump(); }
       await tester.pumpAndSettle();
 
-      expect(find.textContaining('30 unidades seleccionadas'), findsOneWidget);
-      expect(find.text('\$0.00'), findsOneWidget); // Descuento 0
+      expect(find.text('Descuento 10% · 30/31 u.'), findsOneWidget);
+      expect(find.text('Descuento:'), findsNothing);
+      expect(find.text('\$70.00'), findsNWidgets(2));
 
       // +1 unidad (31 en total): aplica
       await tester.tap(addP3); await tester.pump();
       await tester.pumpAndSettle();
 
       // Subtotal = 20*2 + 10*3 + 1*1 = 40 + 30 + 1 = 71
-      expect(find.textContaining('31 unidades seleccionadas'), findsOneWidget);
+      expect(
+        find.text('Descuento 10% · 31 u. · -\$7.10'),
+        findsOneWidget,
+      );
       expect(find.text('\$71.00'), findsWidgets); // Subtotal
-      expect(find.text('\$7.10'), findsOneWidget); // Descuento (10%)
       expect(find.text('\$63.90'), findsOneWidget); // Total
 
       // Filtros no pierden cantidad
@@ -424,7 +544,7 @@ void main() {
       await tester.tap(find.text('Insumo').last);
       await tester.pumpAndSettle();
 
-      expect(find.text('\$7.10'), findsOneWidget); // Descuento aún aplica
+      expect(find.textContaining('-\$7.10'), findsOneWidget);
     });
 
     testWidgets('Configuración inactiva no calcula descuento con 31 unidades',
@@ -442,9 +562,10 @@ void main() {
       await tester.pumpWidget(createTestApp(client));
       await tester.pumpAndSettle();
 
+      expect(find.text('Descuento 5% desde 31 u.'), findsOneWidget);
       expect(
-        find.text('Descuento por volumen temporalmente inactivo'),
-        findsOneWidget,
+        find.text('Descuento por volumen temporalmente inactivo.'),
+        findsNothing,
       );
       final addProduct = find.byIcon(Icons.add_circle_outline).first;
       for (var i = 0; i < 31; i++) {
@@ -453,8 +574,76 @@ void main() {
       }
       await tester.pumpAndSettle();
 
-      expect(find.text('\$0.00'), findsOneWidget);
+      expect(find.text('Descuento 5% · 31/31 u.'), findsOneWidget);
+      expect(find.text('Descuento:'), findsNothing);
       expect(find.text('\$62.00'), findsNWidgets(2));
+
+      await tester.tap(find.byKey(const Key('volumeDiscountCard')));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Descuento por volumen temporalmente inactivo.'),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('Porcentaje cero no aplica descuento', (tester) async {
+      configureView(tester);
+      final client = createTrackingMock({
+        'cantidad_umbral': 30,
+        'porcentaje_descuento': 0,
+        'activo': true,
+      }, 200);
+      await tester.pumpWidget(createTestApp(client));
+      await tester.pumpAndSettle();
+
+      final addProduct = find.byIcon(Icons.add_circle_outline).first;
+      for (var i = 0; i < 31; i++) {
+        await tester.tap(addProduct);
+        await tester.pump();
+      }
+      await tester.pumpAndSettle();
+
+      expect(find.text('Descuento 0% · 31/31 u.'), findsOneWidget);
+      expect(find.text('Descuento:'), findsNothing);
+      expect(find.text('\$62.00'), findsNWidgets(2));
+    });
+
+    testWidgets('Subtotal 800 al 5% estima descuento 40 y total 760',
+        (tester) async {
+      configureView(tester);
+      final client = createTrackingMock(
+        {
+          'cantidad_umbral': 30,
+          'porcentaje_descuento': 5,
+          'activo': true,
+        },
+        200,
+        productos: [
+          {
+            'id_producto': 'p800',
+            'nombre': 'Producto de prueba',
+            'precio_unitario': '25.00',
+            'stock_actual': '100',
+            'tipo_producto': 'Balanceado',
+          },
+        ],
+      );
+      await tester.pumpWidget(createTestApp(client));
+      await tester.pumpAndSettle();
+
+      final addProduct = find.byIcon(Icons.add_circle_outline).first;
+      for (var i = 0; i < 32; i++) {
+        await tester.tap(addProduct);
+        await tester.pump();
+      }
+      await tester.pumpAndSettle();
+
+      expect(find.text('Descuento 5% · 32 u. · -\$40.00'), findsOneWidget);
+      expect(find.text('Descuento:'), findsNothing);
+      expect(find.text('Subtotal:'), findsOneWidget);
+      expect(find.text('Total:'), findsOneWidget);
+      expect(find.text('\$800.00'), findsOneWidget);
+      expect(find.text('\$760.00'), findsOneWidget);
     });
   });
 
@@ -467,8 +656,18 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(tester.takeException(), isNull);
-      expect(find.text('Descuento por volumen'), findsOneWidget);
+      expect(find.text('Descuento 5% desde 31 u.'), findsOneWidget);
+      expect(
+        tester.getSize(find.byKey(const Key('volumeDiscountCard'))).height,
+        inInclusiveRange(48, 60),
+      );
       expect(find.text('Crear Pedido Borrador'), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('volumeDiscountCard')));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Regla: 5% al superar 30 unidades.'),
+          findsOneWidget);
+      expect(tester.takeException(), isNull);
     });
   });
 }

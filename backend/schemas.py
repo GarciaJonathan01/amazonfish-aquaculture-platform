@@ -5,6 +5,7 @@ Validación de entradas/salidas para la API REST.
 from pydantic import BaseModel, field_validator
 from typing import Optional, List, Union
 from datetime import datetime
+from decimal import Decimal
 from uuid import UUID
 
 UUID_STR = Union[UUID, str]
@@ -300,7 +301,9 @@ class PedidoCreate(BaseModel):
 
 class VentaCreate(BaseModel):
     metodo_pago: str  # efectivo | transferencia
-    monto_pagado: float
+    monto_pagado: Decimal
+
+    model_config = {"extra": "forbid"}
 
 
 class DetallePedidoResponse(BaseModel):
@@ -336,6 +339,7 @@ class VentaResponse(BaseModel):
     metodo_pago: str
     fecha_venta: datetime
     monto_pagado: float
+    tiene_evidencia: bool = False
     pedido: Optional[PedidoResponse] = None
 
     model_config = {"from_attributes": True}

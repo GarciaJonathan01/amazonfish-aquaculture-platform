@@ -4,6 +4,7 @@ import '../services/auth_service.dart';
 import '../main.dart';
 import 'login_screen.dart';
 import 'modules_screens.dart';
+import 'historial_socio_module.dart';
 
 /// Pantalla del Administrador – acceso completo al sistema.
 class AdminScreen extends StatelessWidget {
@@ -121,6 +122,7 @@ class _RoleScreenState extends State<_RoleScreen> {
       _menuItems = const [
         _MenuItem(Icons.storefront, 'Catálogo de Productos', 'Ver disponibilidad', InventarioModule()),
         _MenuItem(Icons.add_shopping_cart, 'Hacer Pedido', 'Solicitar productos', PedidosModule()),
+        _MenuItem(Icons.history, 'Mi historial', 'Pedidos y compras', HistorialSocioModule()),
       ];
     }
   }
