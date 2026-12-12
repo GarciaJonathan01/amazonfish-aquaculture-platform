@@ -1,5 +1,7 @@
 import pytest
 
+from tests.conftest import POSTGRES_TEST_URL, fixture_id
+
 from models import Pedido, Usuario, UsuarioRol
 from security import verify_password
 
@@ -62,7 +64,7 @@ def test_recovery_injection_does_not_modify_another_user(client, db, field):
     }
     payload[field] = "' OR '1'='1' --"
     response = client.post("/api/v1/auth/recover-password", json=payload)
-    assert response.status_code in {400, 404}
+    assert response.status_code == 410
     _assert_no_internal_details(response)
     db.refresh(user)
     assert user.password_hash == old_hash
@@ -139,7 +141,7 @@ def test_injection_cannot_elevate_roles(client, db):
 
 def test_injection_cannot_read_another_users_order(client, db, client_auth_headers):
     order = Pedido(
-        id_usuario="usuario-test-001",
+        id_usuario=fixture_id("usuario-test-001"),
         estado="borrador",
         subtotal=0,
         descuento=0,
@@ -168,6 +170,10 @@ def test_injection_cannot_open_global_sales_as_partner(client, client_auth_heade
     _assert_no_internal_details(response)
 
 
-def test_sql_injection_suite_uses_only_isolated_sqlite_database(db):
-    assert db.bind.dialect.name == "sqlite"
-    assert "test_amazonfish.db" in str(db.bind.engine.url)
+def test_sql_injection_suite_uses_only_isolated_test_database(db):
+    if POSTGRES_TEST_URL:
+        assert db.bind.dialect.name == "postgresql"
+        assert db.bind.engine.url.database == "amazonfish_portfolio_test"
+    else:
+        assert db.bind.dialect.name == "sqlite"
+        assert "test_amazonfish.db" in str(db.bind.engine.url)

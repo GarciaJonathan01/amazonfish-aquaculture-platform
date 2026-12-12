@@ -20,7 +20,7 @@ import '../widgets/private_evidence_viewer.dart';
 /// Base URL for API requests
 const String _baseUrl = String.fromEnvironment(
   'API_BASE_URL',
-  defaultValue: 'https://amazonfish-backend.onrender.com',
+  defaultValue: 'http://localhost:8000',
 );
 
 /// Get authorization headers helper
@@ -2921,7 +2921,7 @@ class _ReportesModuleState extends State<ReportesModule> {
 
   late http.Client _client;
   bool _ownsClient = false;
-  final _baseUrl = 'https://amazonfish-backend.onrender.com';
+  final _baseUrl = 'http://localhost:8000';
   final _authService = AuthService();
 
   Future<Map<String, String>> _getHeaders() async {

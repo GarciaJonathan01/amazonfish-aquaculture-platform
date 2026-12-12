@@ -10,7 +10,7 @@ from database import get_db
 from models import Usuario, UsuarioRol, Rol, Persona
 from schemas import (
     LoginRequest, TokenResponse, UsuarioConRolesResponse, UsuarioRolResponse, RolResponse,
-    PublicRegisterRequest, PasswordRecoveryRequest,
+    PublicRegisterRequest,
 )
 from security import verify_password, create_access_token, get_current_user, get_password_hash
 
@@ -144,26 +144,10 @@ def register(request: PublicRegisterRequest, db: Session = Depends(get_db)):
     return {"message": "Registro completado con éxito.", "username": request.username}
 
 
-@router.post("/recover-password")
-def recover_password(request: PasswordRecoveryRequest, db: Session = Depends(get_db)):
-    """Simula recuperación de contraseña verificando datos e ingresando la nueva clave."""
-    usuario = db.query(Usuario).filter(Usuario.username == request.username).first()
-    if not usuario:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Nombre de usuario no encontrado.",
-        )
-
-    persona = usuario.persona
-    if not persona or persona.identificacion != request.identificacion or persona.correo != request.correo:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Los datos proporcionados no coinciden con nuestros registros.",
-        )
-
-    # Cambiar contraseña
-    usuario.password_hash = get_password_hash(request.new_password)
-    db.commit()
-
-    return {"message": "Contraseña restablecida correctamente."}
-
+@router.post("/recover-password", status_code=status.HTTP_410_GONE)
+def recover_password():
+    """Keep one uniform response for legacy clients while recovery is unavailable."""
+    raise HTTPException(
+        status_code=status.HTTP_410_GONE,
+        detail="La recuperación de contraseña no está disponible.",
+    )

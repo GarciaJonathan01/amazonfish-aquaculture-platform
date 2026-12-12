@@ -3,27 +3,27 @@ AmazonFish Backend – Seguridad
 JWT authentication, bcrypt password hashing y control de acceso por rol.
 """
 import os
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Optional
 
-from jose import JWTError, jwt
+import jwt
+from jwt import InvalidTokenError
+from dotenv import load_dotenv
 import bcrypt
+import re
 
-# Monkeypatch bcrypt for passlib compatibility with python 3.12 (fixes slow python fallback)
-if not hasattr(bcrypt, "__about__"):
-    class DummyAbout:
-        __version__ = getattr(bcrypt, "__version__", "4.0.0")
-    bcrypt.__about__ = DummyAbout()
-
-from passlib.context import CryptContext
 from fastapi import HTTPException, status, Depends
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 
-SECRET_KEY = os.getenv("SECRET_KEY", "REDACTED-HISTORICAL-VALUE")
+load_dotenv()
+SECRET_KEY = os.getenv("SECRET_KEY", "")
+if not re.fullmatch(r"[0-9a-fA-F]{64}", SECRET_KEY) or len(set(SECRET_KEY.lower())) < 8:
+    raise RuntimeError("SECRET_KEY must be a random 32-byte value encoded as 64 hexadecimal characters.")
 ALGORITHM = "HS256"
-ACCESS_TOKEN_EXPIRE_MINUTES = 60 * 24  # 24 horas
+ACCESS_TOKEN_EXPIRE_MINUTES = 30
+TOKEN_ISSUER = "amazonfish"
+TOKEN_AUDIENCE = "amazonfish-api"
 
-pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto", bcrypt__rounds=4)
 security = HTTPBearer()
 
 
@@ -31,12 +31,18 @@ security = HTTPBearer()
 
 def verify_password(plain: str, hashed: str) -> bool:
     """Verifica contraseña contra su hash bcrypt."""
-    return pwd_context.verify(plain, hashed)
+    encoded = plain.encode("utf-8")
+    if len(encoded) > 72:
+        return False
+    try:
+        return bcrypt.checkpw(encoded, hashed.encode("ascii"))
+    except ValueError:
+        return False
 
 
 def get_password_hash(password: str) -> str:
     """Genera hash bcrypt de la contraseña. Nunca se almacena en texto plano."""
-    return pwd_context.hash(password)
+    return bcrypt.hashpw(password.encode("utf-8"), bcrypt.gensalt(rounds=12)).decode("ascii")
 
 
 # ── JWT ──────────────────────────────────────────────────────────
@@ -44,16 +50,30 @@ def get_password_hash(password: str) -> str:
 def create_access_token(data: dict, expires_delta: Optional[timedelta] = None) -> str:
     """Genera un token JWT firmado."""
     to_encode = data.copy()
-    expire = datetime.utcnow() + (expires_delta or timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES))
-    to_encode.update({"exp": expire})
+    expire = datetime.now(timezone.utc) + (
+        timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES) if expires_delta is None else expires_delta
+    )
+    to_encode.update({"exp": expire, "iss": TOKEN_ISSUER, "aud": TOKEN_AUDIENCE})
     return jwt.encode(to_encode, SECRET_KEY, algorithm=ALGORITHM)
 
 
 def decode_token(token: str) -> dict:
     """Decodifica y valida un token JWT. Lanza 401 si es inválido."""
     try:
-        return jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
-    except JWTError:
+        payload = jwt.decode(
+            token,
+            SECRET_KEY,
+            algorithms=[ALGORITHM],
+            audience=TOKEN_AUDIENCE,
+            issuer=TOKEN_ISSUER,
+            options={"require": ["exp", "sub", "iss", "aud"]},
+        )
+        if not payload["sub"] or not isinstance(payload.get("roles"), list):
+            raise InvalidTokenError()
+        if any(not isinstance(role, str) for role in payload["roles"]):
+            raise InvalidTokenError()
+        return payload
+    except InvalidTokenError:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Token inválido o expirado. Por favor inicie sesión nuevamente.",

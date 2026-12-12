@@ -57,7 +57,7 @@ def db_session_mock():
                 estado=True,
                 tipo_producto="balanceado",
                 fecha_registro=datetime.utcnow(),
-                imagen_url="https://tu-proyecto.supabase.co/storage/v1/object/public/productos/test-id/1234567890abcdef1234567890abcdef.webp"
+                imagen_url="https://tu-proyecto.example.invalid/storage/v1/object/public/productos/test-id/1234567890abcdef1234567890abcdef.webp"
             )
 
         def query(self, *args):
@@ -187,13 +187,13 @@ def test_image_processing_truncated():
 # PRUEBAS DE STORAGE
 # ==================================================
 
-@patch.dict(os.environ, {"SUPABASE_URL": "https://test.supabase.co", "SUPABASE_SECRET_KEY": "secret", "SUPABASE_SERVICE_ROLE_KEY": ""}, clear=True)
+@patch.dict(os.environ, {"SUPABASE_URL": "https://test.example.invalid", "SUPABASE_SECRET_KEY": "secret", "SUPABASE_SERVICE_ROLE_KEY": ""}, clear=True)
 def test_storage_config_secret():
     config = load_storage_config()
     assert config.api_key == "secret"
     assert config.authorization is None
 
-@patch.dict(os.environ, {"SUPABASE_URL": "https://test.supabase.co", "SUPABASE_SECRET_KEY": "", "SUPABASE_SERVICE_ROLE_KEY": "role"}, clear=True)
+@patch.dict(os.environ, {"SUPABASE_URL": "https://test.example.invalid", "SUPABASE_SECRET_KEY": "", "SUPABASE_SERVICE_ROLE_KEY": "role"}, clear=True)
 def test_storage_config_legacy():
     config = load_storage_config()
     assert config.api_key == "role"
@@ -281,8 +281,8 @@ async def test_storage_delete_invalid_response(mock_delete):
 @patch("routers.productos_acuicola.load_storage_config")
 def test_endpoint_admin_exitoso(mock_load, mock_delete, mock_upload, db_session_mock):
     app.dependency_overrides[get_db] = lambda: db_session_mock
-    mock_load.return_value = StorageConfig("https://tu-proyecto.supabase.co", "k", None, "productos")
-    mock_upload.return_value = "https://tu-proyecto.supabase.co/storage/v1/object/public/productos/test-id/1234567890abcdef1234567890abcdef.webp"
+    mock_load.return_value = StorageConfig("https://tu-proyecto.example.invalid", "k", None, "productos")
+    mock_upload.return_value = "https://tu-proyecto.example.invalid/storage/v1/object/public/productos/test-id/1234567890abcdef1234567890abcdef.webp"
 
     img_data = generate_test_image("JPEG")
     files = {"archivo": ("test.jpg", img_data, "image/jpeg")}
@@ -298,7 +298,7 @@ def test_endpoint_401(db_session_mock):
     app.dependency_overrides[get_db] = lambda: db_session_mock
     files = {"archivo": ("t.jpg", b"1", "image/jpeg")}
     r = client.post("/api/v1/productos/test-id/imagen", files=files)
-    assert r.status_code == 403
+    assert r.status_code == 401
 
 def test_endpoint_403(db_session_mock):
     from security import get_current_user

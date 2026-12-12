@@ -8,7 +8,7 @@ import 'admin_screen.dart';
 import 'vendedor_screen.dart';
 import 'socio_screen.dart';
 
-enum FormType { login, register, recover }
+enum FormType { login, register }
 
 /// Pantalla de Login y Registro – diseño adaptativo de alta legibilidad.
 /// Resuelve: PC-001 (pantalla de carga), PC-004 (registro/recuperación) y PC-006 (modo claro/oscuro).
@@ -38,10 +38,6 @@ class _LoginScreenState extends State<LoginScreen> with TickerProviderStateMixin
   final _regPasswordCtrl = TextEditingController();
 
   // Controladores de Recuperación
-  final _recUsernameCtrl = TextEditingController();
-  final _recIdentificacionCtrl = TextEditingController();
-  final _recCorreoCtrl = TextEditingController();
-  final _recNewPasswordCtrl = TextEditingController();
 
   late final AuthService _authService;
 
@@ -79,10 +75,6 @@ class _LoginScreenState extends State<LoginScreen> with TickerProviderStateMixin
     _regTelefonoCtrl.dispose();
     _regUsernameCtrl.dispose();
     _regPasswordCtrl.dispose();
-    _recUsernameCtrl.dispose();
-    _recIdentificacionCtrl.dispose();
-    _recCorreoCtrl.dispose();
-    _recNewPasswordCtrl.dispose();
     super.dispose();
   }
 
@@ -176,43 +168,6 @@ class _LoginScreenState extends State<LoginScreen> with TickerProviderStateMixin
       AppDialog.show(
         context,
         title: 'Error al Registrarse',
-        message: e.toString().replaceFirst('Exception: ', ''),
-        type: DialogType.error,
-      );
-    } finally {
-      if (mounted) setState(() => _isLoading = false);
-    }
-  }
-
-  Future<void> _recoverPassword() async {
-    if (!_formKey.currentState!.validate()) return;
-    setState(() => _isLoading = true);
-
-    try {
-      await _authService.recoverPassword(
-        username: _recUsernameCtrl.text.trim(),
-        identificacion: _recIdentificacionCtrl.text.trim(),
-        correo: _recCorreoCtrl.text.trim(),
-        newPassword: _recNewPasswordCtrl.text,
-      );
-
-      if (!mounted) return;
-
-      await AppDialog.show(
-        context,
-        title: 'Contraseña Actualizada',
-        message: 'Tu contraseña ha sido restablecida con éxito.',
-        type: DialogType.success,
-      );
-
-      // Volver a login
-      _usernameCtrl.text = _recUsernameCtrl.text.trim();
-      _switchForm(FormType.login);
-    } catch (e) {
-      if (!mounted) return;
-      AppDialog.show(
-        context,
-        title: 'Error de Recuperación',
         message: e.toString().replaceFirst('Exception: ', ''),
         type: DialogType.error,
       );
@@ -463,7 +418,12 @@ class _LoginScreenState extends State<LoginScreen> with TickerProviderStateMixin
                   child: const Text('Registrarse', style: TextStyle(color: Color(0xFF0284C7))),
                 ),
                 TextButton(
-                  onPressed: () => _switchForm(FormType.recover),
+                  onPressed: () => AppDialog.show(
+                    context,
+                    title: 'Recuperación de contraseña',
+                    message: 'La recuperación de contraseña no está disponible.',
+                    type: DialogType.error,
+                  ),
                   child: const Text('¿Olvidó su clave?', style: TextStyle(color: Color(0xFF0284C7))),
                 ),
               ],
@@ -558,72 +518,6 @@ class _LoginScreenState extends State<LoginScreen> with TickerProviderStateMixin
           ],
         );
 
-      case FormType.recover:
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
-              children: [
-                IconButton(
-                  icon: const Icon(Icons.arrow_back),
-                  onPressed: () => _switchForm(FormType.login),
-                ),
-                Expanded(
-                  child: Text(
-                    'Recuperar Clave',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: GoogleFonts.inter(
-                      fontSize: 18,
-                      fontWeight: FontWeight.w700,
-                      color: isDark ? Colors.white : const Color(0xFF0F172A),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 20),
-            TextFormField(
-              controller: _recUsernameCtrl,
-              style: TextStyle(color: isDark ? Colors.white : Colors.black87),
-              decoration: _inputDecoration('Nombre de Usuario', Icons.person_outline, isDark),
-              validator: (v) => v == null || v.isEmpty ? 'Ingrese su usuario' : null,
-            ),
-            const SizedBox(height: 14),
-            TextFormField(
-              controller: _recIdentificacionCtrl,
-              style: TextStyle(color: isDark ? Colors.white : Colors.black87),
-              decoration: _inputDecoration('Identificación (Cédula)', Icons.badge, isDark),
-              validator: (v) => v == null || v.isEmpty ? 'Ingrese su cédula' : null,
-            ),
-            const SizedBox(height: 14),
-            TextFormField(
-              controller: _recCorreoCtrl,
-              style: TextStyle(color: isDark ? Colors.white : Colors.black87),
-              decoration: _inputDecoration('Correo Electrónico', Icons.email_outlined, isDark),
-              validator: (v) => v == null || v.isEmpty ? 'Ingrese su correo' : null,
-            ),
-            const SizedBox(height: 14),
-            TextFormField(
-              controller: _recNewPasswordCtrl,
-              obscureText: true,
-              style: TextStyle(color: isDark ? Colors.white : Colors.black87),
-              decoration: _inputDecoration(
-                'Nueva Contraseña',
-                Icons.lock_outline,
-                isDark,
-                helperText: passwordPolicyHelp,
-              ),
-              validator: validateStrongPassword,
-            ),
-            const SizedBox(height: 20),
-            ElevatedButton(
-              onPressed: _recoverPassword,
-              style: _buttonStyle(const Color(0xFFF59E0B)),
-              child: Text('Restablecer Clave', style: GoogleFonts.inter(fontSize: 15, fontWeight: FontWeight.bold)),
-            ),
-          ],
-        );
     }
   }
 

@@ -39,7 +39,7 @@ class ProductImageService {
   })  : _baseUrl = _normalizeBaseUrl(
             baseUrl ??
                 const String.fromEnvironment('API_BASE_URL',
-                    defaultValue: 'https://amazonfish-backend.onrender.com')),
+                    defaultValue: 'http://localhost:8000')),
         _injectedClient = client,
         _authService = authService ?? AuthService(),
         _timeout = timeout ?? const Duration(seconds: 30);

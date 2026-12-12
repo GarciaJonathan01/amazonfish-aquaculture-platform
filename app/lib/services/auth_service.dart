@@ -8,7 +8,7 @@ class AuthService {
   // URL base del backend (se inyecta en tiempo de build via --dart-define)
   static const String _baseUrl = String.fromEnvironment(
     'API_BASE_URL',
-    defaultValue: 'https://amazonfish-backend.onrender.com',
+    defaultValue: 'http://localhost:8000',
   );
 
   static const String _tokenKey = 'af_token';
@@ -103,32 +103,6 @@ class AuthService {
       final decoded = jsonDecode(resp.body);
       final error = decoded['detail'];
       throw Exception(error ?? 'Error al registrarse');
-    }
-  }
-
-  /// Recuperación de contraseña.
-  Future<void> recoverPassword({
-    required String username,
-    required String identificacion,
-    required String correo,
-    required String newPassword,
-  }) async {
-    final url = Uri.parse('$_baseUrl/api/v1/auth/recover-password');
-    final resp = await http.post(
-      url,
-      headers: {'Content-Type': 'application/json'},
-      body: jsonEncode({
-        'username': username,
-        'identificacion': identificacion,
-        'correo': correo,
-        'new_password': newPassword,
-      }),
-    );
-
-    if (resp.statusCode != 200) {
-      final decoded = jsonDecode(resp.body);
-      final error = decoded['detail'];
-      throw Exception(error ?? 'Error al recuperar contraseña');
     }
   }
 }

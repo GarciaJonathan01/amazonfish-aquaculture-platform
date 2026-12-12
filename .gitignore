@@ -52,3 +52,9 @@ node_modules/
 secrets.yml
 .env.local
 .env.production
+
+# Isolated test state
+*.db
+*.db-journal
+*.db-shm
+*.db-wal

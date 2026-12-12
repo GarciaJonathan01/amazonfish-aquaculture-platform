@@ -108,11 +108,11 @@ void main() {
         '/api/v1/personas/': mockPersonas,
         '/api/v1/usuarios/': mockUsuarios,
         '/api/v1/roles/': mockRoles,
-        'https://amazonfish-backend.onrender.com/api/v1/productos/':
+        'http://localhost:8000/api/v1/productos/':
             mockProductosAll,
-        'https://amazonfish-backend.onrender.com/api/v1/productos/?tipo=equipo':
+        'http://localhost:8000/api/v1/productos/?tipo=equipo':
             mockProductosEquipo,
-        'https://amazonfish-backend.onrender.com/api/v1/productos/?tipo=balanceado':
+        'http://localhost:8000/api/v1/productos/?tipo=balanceado':
             mockProductosBalanceado,
       });
     });

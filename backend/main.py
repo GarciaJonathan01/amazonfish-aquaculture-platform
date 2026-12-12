@@ -2,6 +2,9 @@
 AmazonFish Backend – Aplicación Principal FastAPI
 Sistema de Gestión Acuícola | GR09 | Construcción y Evolución de Software
 """
+import os
+from urllib.parse import urlsplit
+
 from fastapi import FastAPI
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
@@ -57,12 +60,18 @@ async def validation_exception_handler(_, exc: RequestValidationError):
     return JSONResponse(status_code=422, content={"detail": sanitized_errors})
 
 # ── CORS ──────────────────────────────────────────────────────────
+cors_origins = [origin.strip() for origin in os.getenv("CORS_ORIGINS", "").split(",") if origin.strip()]
+for origin in cors_origins:
+    parsed = urlsplit(origin)
+    if (parsed.scheme not in {"http", "https"} or not parsed.hostname or parsed.username is not None
+            or parsed.path or parsed.query or parsed.fragment or "*" in origin):
+        raise RuntimeError("CORS_ORIGINS must contain only explicit HTTP(S) origins.")
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_origins=cors_origins,
+    allow_credentials=False,
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type"],
 )
 
 # ── Routers ───────────────────────────────────────────────────────
@@ -95,5 +104,5 @@ def root():
 
 @app.get("/health", tags=["❤️ Health"])
 def health_check():
-    """Health check para Render / monitoreo."""
+    """Local health check."""
     return {"status": "healthy", "service": "amazonfish-backend"}

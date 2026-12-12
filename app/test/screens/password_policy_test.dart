@@ -16,7 +16,6 @@ class _FakeAuthService extends AuthService {
   final List<String> roles;
   int loginCalls = 0;
   int registerCalls = 0;
-  int recoveryCalls = 0;
   int logoutCalls = 0;
   String? submittedPassword;
 
@@ -47,16 +46,6 @@ class _FakeAuthService extends AuthService {
     submittedPassword = password;
   }
 
-  @override
-  Future<void> recoverPassword({
-    required String username,
-    required String identificacion,
-    required String correo,
-    required String newPassword,
-  }) async {
-    recoveryCalls++;
-    submittedPassword = newPassword;
-  }
 }
 
 class _AdminClient extends http.BaseClient {
@@ -141,13 +130,6 @@ Future<void> _submitVisible(WidgetTester tester, String label) async {
   await tester.pump();
 }
 
-Future<void> _fillRecovery(WidgetTester tester, String password) async {
-  final fields = find.byType(TextFormField);
-  await tester.enterText(fields.at(0), 'usuario');
-  await tester.enterText(fields.at(1), '1234567890');
-  await tester.enterText(fields.at(2), 'persona@test.local');
-  await tester.enterText(fields.at(3), password);
-}
 
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({'af_token': 'token'}));
@@ -185,9 +167,10 @@ void main() {
     expect(find.text(passwordPolicyHelp), findsOneWidget);
   });
 
-  testWidgets('recuperación muestra ayuda de política', (tester) async {
+  testWidgets('recuperación no solicita datos de perfil', (tester) async {
     await _openRecovery(tester, _FakeAuthService());
-    expect(find.text(passwordPolicyHelp), findsOneWidget);
+    expect(find.text('La recuperación de contraseña no está disponible.'), findsOneWidget);
+    expect(find.text('Restablecer Clave'), findsNothing);
   });
 
   for (final entry in {
@@ -219,30 +202,6 @@ void main() {
     await _submitVisible(tester, 'Registrarse');
     expect(service.registerCalls, 1);
     expect(service.submittedPassword, 'Amazon1!');
-  });
-
-  testWidgets('recuperación débil no envía y no refleja contraseña',
-      (tester) async {
-    final service = _FakeAuthService();
-    await _openRecovery(tester, service);
-    await _fillRecovery(tester, 'Recovery1');
-    await _submitVisible(tester, 'Restablecer Clave');
-    expect(service.recoveryCalls, 0);
-    expect(
-      find.byWidgetPredicate(
-        (widget) => widget is Text && widget.data == 'Recovery1',
-      ),
-      findsNothing,
-    );
-  });
-
-  testWidgets('recuperación válida permite enviar', (tester) async {
-    final service = _FakeAuthService();
-    await _openRecovery(tester, service);
-    await _fillRecovery(tester, 'Recovery1!');
-    await _submitVisible(tester, 'Restablecer Clave');
-    expect(service.recoveryCalls, 1);
-    expect(service.submittedPassword, 'Recovery1!');
   });
 
   testWidgets('login histórico no aplica política nueva', (tester) async {

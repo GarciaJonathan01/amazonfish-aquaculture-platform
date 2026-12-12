@@ -58,7 +58,7 @@ class ProductMutationService {
   })  : _baseUrl = _normalizeBaseUrl(
             baseUrl ??
                 const String.fromEnvironment('API_BASE_URL',
-                    defaultValue: 'https://amazonfish-backend.onrender.com')),
+                    defaultValue: 'http://localhost:8000')),
         _client = client ?? http.Client(),
         _ownsClient = client == null,
         _authService = authService ?? AuthService(),

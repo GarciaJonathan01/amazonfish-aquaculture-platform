@@ -9,7 +9,7 @@ import '../widgets/private_evidence_viewer.dart';
 
 const String _historyBaseUrl = String.fromEnvironment(
   'API_BASE_URL',
-  defaultValue: 'https://amazonfish-backend.onrender.com',
+  defaultValue: 'http://localhost:8000',
 );
 
 class HistorialSocioModule extends StatefulWidget {

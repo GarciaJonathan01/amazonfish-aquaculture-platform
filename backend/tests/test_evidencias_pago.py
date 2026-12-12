@@ -87,7 +87,7 @@ def _sale(db, owner="usuario-test-003", *, evidence=True):
 
 
 def _mock_storage(monkeypatch, *, upload_error=None, content=SIMULATED_WEBP):
-    config = StorageConfig("https://test.supabase.co", "secret", None, EVIDENCE_BUCKET)
+    config = StorageConfig("https://test.example.invalid", "secret", None, EVIDENCE_BUCKET)
     monkeypatch.setattr(ventas_router, "load_evidence_storage_config", Mock(return_value=config))
     upload = AsyncMock(side_effect=upload_error)
     download = AsyncMock(return_value=content)
@@ -488,7 +488,9 @@ def test_openapi_response_schema_never_exposes_private_path(client):
 
 
 def test_my_purchases_route_is_declared_before_dynamic_sale_route():
-    paths = [route.path for route in app.routes]
+    from routers.ventas import router
+
+    paths = [f"/api/v1/ventas{route.path}" for route in router.routes]
     assert paths.index("/api/v1/ventas/mis-compras") < paths.index(
         "/api/v1/ventas/{id_venta}"
     )
@@ -528,7 +530,7 @@ def test_evidence_path_has_exact_private_shape():
 def test_private_download_rejects_invalid_or_oversized_content(monkeypatch, content):
     response = Mock(status_code=200, content=content)
     monkeypatch.setattr(httpx.AsyncClient, "get", AsyncMock(return_value=response))
-    config = StorageConfig("https://test.supabase.co", "secret", None, EVIDENCE_BUCKET)
+    config = StorageConfig("https://test.example.invalid", "secret", None, EVIDENCE_BUCKET)
     path = build_evidence_path("00000000-0000-0000-0000-000000000001")
     with pytest.raises(StorageOperationError):
         asyncio.run(download_private_evidence(config, path))

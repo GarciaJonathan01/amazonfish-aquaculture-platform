@@ -98,4 +98,4 @@ class TestPersonas:
     def test_acceso_sin_token_rechazado(self, client):
         """Las rutas protegidas deben rechazar solicitudes sin token (403)."""
         resp = client.get("/api/v1/personas/")
-        assert resp.status_code == 403
+        assert resp.status_code == 401

@@ -13,6 +13,8 @@ REQUIRED_SPECIAL_CHARACTERS = r"""!@#$%^&*()_+-=[]{}|;:'",.<>/?\`~"""
 
 
 def validate_password_strength(value: str) -> str:
+    if len(value.encode("utf-8")) > 72:
+        raise ValueError("La contraseña excede el máximo de 72 bytes.")
     """Valida nuevas contraseñas sin modificar el valor recibido."""
     if len(value) < 8:
         raise ValueError("La contraseña debe tener al menos 8 caracteres")

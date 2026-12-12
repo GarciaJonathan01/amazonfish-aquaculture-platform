@@ -89,7 +89,7 @@ def test_configuracion_inactiva(client, db, auth_headers):
 
 def test_get_config_sin_token(client):
     resp = client.get("/api/v1/configuracion/descuento-volumen")
-    assert resp.status_code == 403  # FastAPI HTTPBearer missing token
+    assert resp.status_code == 401  # FastAPI HTTPBearer missing token
 
 def test_get_config_admin(client, auth_headers):
     resp = client.get("/api/v1/configuracion/descuento-volumen", headers=auth_headers)
@@ -114,7 +114,7 @@ def test_admin_actualiza_config(client, auth_headers):
 def test_put_config_sin_token(client):
     payload = {"porcentaje_descuento": 8.0}
     resp = client.put("/api/v1/configuracion/descuento-volumen", json=payload)
-    assert resp.status_code == 403
+    assert resp.status_code == 401
 
 def test_vendedor_recibe_403(client, vendor_auth_headers):
     payload = {"porcentaje_descuento": 10.0}

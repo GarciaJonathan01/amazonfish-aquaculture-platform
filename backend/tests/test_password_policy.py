@@ -206,44 +206,17 @@ def test_public_register_accepts_strong_password(client, db):
     assert verify_password(password, user.password_hash)
 
 
-def test_recovery_rejects_weak_password_and_preserves_hash(client, db):
-    user = db.query(Usuario).filter(Usuario.id_usuario == "usuario-test-003").one()
+def test_disabled_recovery_preserves_password_and_does_not_enumerate(client, db):
+    user = db.query(Usuario).filter_by(username="client_test").one()
     old_hash = user.password_hash
-    password = "Recovery2026"
-    response = client.post(
-        "/api/v1/auth/recover-password",
-        json={
-            "username": "client_test",
-            "identificacion": "7777777777",
-            "correo": "client@test.amazonfish.com",
-            "new_password": password,
-        },
-    )
-    assert response.status_code == 422
-    assert password not in response.text
+    responses = [
+        client.post("/api/v1/auth/recover-password", json={"username": username})
+        for username in (user.username, "does-not-exist")
+    ]
+    assert all(response.status_code == 410 for response in responses)
+    assert responses[0].json() == responses[1].json()
     db.refresh(user)
     assert user.password_hash == old_hash
-
-
-def test_recovery_accepts_strong_password_and_new_hash_can_login(client, db):
-    password = "Recovery2026!"
-    response = client.post(
-        "/api/v1/auth/recover-password",
-        json={
-            "username": "client_test",
-            "identificacion": "7777777777",
-            "correo": "client@test.amazonfish.com",
-            "new_password": password,
-        },
-    )
-    assert response.status_code == 200
-    user = db.query(Usuario).filter(Usuario.id_usuario == "usuario-test-003").one()
-    assert verify_password(password, user.password_hash)
-    login = client.post(
-        "/api/v1/auth/login",
-        json={"username": "client_test", "password": password},
-    )
-    assert login.status_code == 200
 
 
 def test_historical_weak_password_can_still_login(client):
