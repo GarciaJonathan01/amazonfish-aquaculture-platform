@@ -35,6 +35,12 @@ Run the full backend suite from backend with python -m pytest. From app, use Flu
 
 Restrict the user and role APIs to the appropriate staff roles. Mutations to people, product inventory and suppliers require administration. A regular customer cannot create an order for another account. Staff operations, customer ownership and file validation are checked server-side.
 
+### Final portfolio review
+
+The backend installed from a Git-exported copy with Python 3.11.9 and passed pip check, local SQLite startup, explicit administrator provisioning, login, role checks and the disabled recovery response. The same export passed 268 SQLite tests and 30 focused PostgreSQL 18 regressions. The PostgreSQL subset includes the original SQL injection regressions and tests for JWTs, access control and local provisioning. Flutter 3.38.9 installed an unchanged lockfile with --enforce-lockfile and passed 217 tests. The workflow remains local and references public tool distributions. It has no deployment jobs or original team credentials.
+
+The Flutter template launcher images were compared against the upstream files. Their license notice is in the repository. License and authorization for the shared academic code remain pending.
+
 ## Known Limitations
 
 Self-service recovery needs a proven recovery channel before it can be restored. Design a random, single-use token with a short expiry, persist only its hash and enforce uniform responses and rate limits. The API resolves user and role status from the database after signature validation. Login rate limits and hosted infrastructure controls need further review. Hosted storage, Android device behavior and deployment remain outside the local evidence. Redistribution permission must be recorded before publication.
