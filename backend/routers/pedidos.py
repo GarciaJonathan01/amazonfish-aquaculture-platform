@@ -28,7 +28,10 @@ def crear_pedido(
     Calcula de manera automática los subtotales y el total consultando los precios en la DB.
     """
     # Si no se especifica usuario, se asocia al usuario actual
-    id_usuario = datos.id_usuario or current_user.get("sub")
+    current_id = current_user["sub"]
+    id_usuario = str(datos.id_usuario) if datos.id_usuario is not None else current_id
+    if id_usuario != current_id and not {"administrador", "vendedor"}.intersection(current_user["roles"]):
+        raise HTTPException(status_code=403, detail="Solo el personal puede crear pedidos para otros usuarios.")
     usuario = db.query(Usuario).filter(Usuario.id_usuario == id_usuario).first()
     if not usuario:
         raise HTTPException(status_code=404, detail="Usuario no encontrado.")

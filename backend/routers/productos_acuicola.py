@@ -28,6 +28,7 @@ from services.storage import (
     StorageConfigurationError, StorageOperationError, InvalidStoragePathError
 )
 router = APIRouter()
+admin_only = require_role("administrador")
 
 
 @router.get("/", response_model=List[ProductoResponse])
@@ -47,7 +48,7 @@ def listar_productos(
 def crear_balanceado(
     datos: BalanceadoCreate,
     db: Session = Depends(get_db),
-    _: dict = Depends(get_current_user),
+    _: dict = Depends(admin_only),
 ):
     """Crea un balanceado usando el Factory Method. Código: PROD-BAL-YYYY-NNNN"""
     factory = get_factory("balanceado")
@@ -62,7 +63,7 @@ def crear_balanceado(
 def crear_insumo(
     datos: InsumoCreate,
     db: Session = Depends(get_db),
-    _: dict = Depends(get_current_user),
+    _: dict = Depends(admin_only),
 ):
     """Crea un insumo acuícola. Código: PROD-INS-YYYY-NNNN"""
     factory = get_factory("insumo")
@@ -77,7 +78,7 @@ def crear_insumo(
 def crear_medicamento(
     datos: MedicamentoCreate,
     db: Session = Depends(get_db),
-    _: dict = Depends(get_current_user),
+    _: dict = Depends(admin_only),
 ):
     """Crea un medicamento acuícola. Código: PROD-MED-YYYY-NNNN"""
     factory = get_factory("medicamento")
@@ -92,7 +93,7 @@ def crear_medicamento(
 def crear_equipo(
     datos: EquipoCreate,
     db: Session = Depends(get_db),
-    _: dict = Depends(get_current_user),
+    _: dict = Depends(admin_only),
 ):
     """Crea un equipo acuícola. Código: PROD-EQU-YYYY-NNNN"""
     factory = get_factory("equipo")
@@ -120,7 +121,7 @@ def actualizar_producto(
     id_producto: str,
     datos: ProductoUpdate,
     db: Session = Depends(get_db),
-    _: dict = Depends(get_current_user),
+    _: dict = Depends(admin_only),
 ):
     p = db.query(ProductoAcuicola).filter(ProductoAcuicola.id_producto == id_producto).first()
     if not p:
@@ -136,7 +137,7 @@ def actualizar_producto(
 def eliminar_producto(
     id_producto: str,
     db: Session = Depends(get_db),
-    _: dict = Depends(get_current_user),
+    _: dict = Depends(admin_only),
 ):
     p = db.query(ProductoAcuicola).filter(ProductoAcuicola.id_producto == id_producto).first()
     if not p:

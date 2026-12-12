@@ -9,9 +9,11 @@ from typing import List
 from database import get_db
 from models import Persona
 from schemas import PersonaCreate, PersonaUpdate, PersonaResponse
-from security import get_current_user
+from security import require_role
 
 router = APIRouter()
+admin_only = require_role("administrador")
+staff_only = require_role("vendedor")
 
 
 @router.get("/", response_model=List[PersonaResponse])
@@ -19,7 +21,7 @@ def listar_personas(
     skip: int = 0,
     limit: int = 100,
     db: Session = Depends(get_db),
-    _: dict = Depends(get_current_user),
+    _: dict = Depends(staff_only),
 ):
     """Lista todas las personas activas del sistema."""
     return (
@@ -35,7 +37,7 @@ def listar_personas(
 def crear_persona(
     datos: PersonaCreate,
     db: Session = Depends(get_db),
-    _: dict = Depends(get_current_user),
+    _: dict = Depends(admin_only),
 ):
     """Crea una nueva persona. Verifica duplicados de identificación y correo."""
     existing = db.query(Persona).filter(
@@ -58,7 +60,7 @@ def crear_persona(
 def obtener_persona(
     id_persona: str,
     db: Session = Depends(get_db),
-    _: dict = Depends(get_current_user),
+    _: dict = Depends(staff_only),
 ):
     """Obtiene una persona activa por su UUID."""
     p = db.query(Persona).filter(
@@ -75,7 +77,7 @@ def actualizar_persona(
     id_persona: str,
     datos: PersonaUpdate,
     db: Session = Depends(get_db),
-    _: dict = Depends(get_current_user),
+    _: dict = Depends(admin_only),
 ):
     """Actualiza los datos de una persona existente."""
     p = db.query(Persona).filter(Persona.id_persona == id_persona).first()
@@ -92,7 +94,7 @@ def actualizar_persona(
 def eliminar_persona(
     id_persona: str,
     db: Session = Depends(get_db),
-    _: dict = Depends(get_current_user),
+    _: dict = Depends(admin_only),
 ):
     """Eliminación lógica: cambia estado a False (no borra el registro)."""
     p = db.query(Persona).filter(Persona.id_persona == id_persona).first()

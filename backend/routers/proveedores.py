@@ -9,15 +9,17 @@ from typing import List
 from database import get_db
 from models import Proveedor, ProveedorPersonaNatural, ProveedorPersonaJuridica
 from schemas import ProveedorNaturalCreate, ProveedorJuridicoCreate, ProveedorResponse, ProveedorUpdate
-from security import get_current_user
+from security import require_role
 
 router = APIRouter()
+admin_only = require_role("administrador")
+staff_only = require_role("vendedor")
 
 
 @router.get("/", response_model=List[ProveedorResponse])
 def listar_proveedores(
     db: Session = Depends(get_db),
-    _: dict = Depends(get_current_user),
+    _: dict = Depends(staff_only),
 ):
     return db.query(Proveedor).filter(Proveedor.estado == True).all()
 
@@ -26,7 +28,7 @@ def listar_proveedores(
 def crear_proveedor_natural(
     datos: ProveedorNaturalCreate,
     db: Session = Depends(get_db),
-    _: dict = Depends(get_current_user),
+    _: dict = Depends(admin_only),
 ):
     """Crea un proveedor persona natural (con cédula)."""
     p = ProveedorPersonaNatural(
@@ -50,7 +52,7 @@ def crear_proveedor_natural(
 def crear_proveedor_juridico(
     datos: ProveedorJuridicoCreate,
     db: Session = Depends(get_db),
-    _: dict = Depends(get_current_user),
+    _: dict = Depends(admin_only),
 ):
     """Crea un proveedor persona jurídica (empresa con RUC)."""
     p = ProveedorPersonaJuridica(
@@ -74,7 +76,7 @@ def crear_proveedor_juridico(
 def obtener_proveedor(
     id_proveedor: str,
     db: Session = Depends(get_db),
-    _: dict = Depends(get_current_user),
+    _: dict = Depends(staff_only),
 ):
     p = db.query(Proveedor).filter(Proveedor.id_proveedor == id_proveedor).first()
     if not p:
@@ -86,7 +88,7 @@ def obtener_proveedor(
 def eliminar_proveedor(
     id_proveedor: str,
     db: Session = Depends(get_db),
-    _: dict = Depends(get_current_user),
+    _: dict = Depends(admin_only),
 ):
     p = db.query(Proveedor).filter(Proveedor.id_proveedor == id_proveedor).first()
     if not p:
@@ -100,7 +102,7 @@ def actualizar_proveedor(
     id_proveedor: str,
     datos: ProveedorUpdate,
     db: Session = Depends(get_db),
-    _: dict = Depends(get_current_user),
+    _: dict = Depends(admin_only),
 ):
     p = db.query(Proveedor).filter(Proveedor.id_proveedor == id_proveedor).first()
     if not p:

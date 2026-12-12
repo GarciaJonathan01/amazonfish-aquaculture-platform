@@ -384,15 +384,3 @@ class PublicRegisterRequest(BaseModel):
     def password_strength(cls, v: str) -> str:
         return validate_password_strength(v)
 
-
-class PasswordRecoveryRequest(BaseModel):
-    username: str
-    identificacion: str
-    correo: str
-    new_password: str
-
-    @field_validator("new_password")
-    @classmethod
-    def password_strength(cls, v: str) -> str:
-        return validate_password_strength(v)
-

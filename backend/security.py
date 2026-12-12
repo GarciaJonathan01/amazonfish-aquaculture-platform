@@ -5,6 +5,7 @@ JWT authentication, bcrypt password hashing y control de acceso por rol.
 import os
 from datetime import datetime, timedelta, timezone
 from typing import Optional
+from uuid import UUID
 
 import jwt
 from jwt import InvalidTokenError
@@ -14,6 +15,9 @@ import re
 
 from fastapi import HTTPException, status, Depends
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
+from sqlalchemy.orm import Session
+from database import get_db
+from models import Rol, Usuario, UsuarioRol
 
 load_dotenv()
 SECRET_KEY = os.getenv("SECRET_KEY", "")
@@ -85,9 +89,27 @@ def decode_token(token: str) -> dict:
 
 def get_current_user(
     credentials: HTTPAuthorizationCredentials = Depends(security),
+    db: Session = Depends(get_db),
 ) -> dict:
-    """Extrae y valida el usuario del token Bearer."""
-    return decode_token(credentials.credentials)
+    """Validate the token and resolve current identity and roles."""
+    payload = decode_token(credentials.credentials)
+    user_id = payload["sub"]
+    if db.bind.dialect.name == "postgresql":
+        try:
+            user_id = str(UUID(user_id))
+        except (ValueError, TypeError):
+            raise HTTPException(status_code=401, detail="Token inválido.") from None
+
+    user = db.query(Usuario).filter_by(id_usuario=user_id, estado=True).first()
+    if user is None:
+        raise HTTPException(status_code=401, detail="Sesión inválida.")
+    roles = (
+        db.query(Rol.nombre)
+        .join(UsuarioRol, UsuarioRol.id_rol == Rol.id_rol)
+        .filter(UsuarioRol.id_usuario == user.id_usuario, UsuarioRol.estado.is_(True), Rol.estado.is_(True))
+        .all()
+    )
+    return {**payload, "sub": user.id_usuario, "username": user.username, "roles": [role for role, in roles]}
 
 
 def require_role(required_role: str):

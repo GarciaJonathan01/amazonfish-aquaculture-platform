@@ -21,7 +21,9 @@ The mobile application calls the REST API. The API enforces role and ownership r
 
 ## Installation and Configuration
 
-Use Python 3.11 and Flutter 3.38.9. From backend, create a virtual environment and install requirements.txt. Copy .env.example to .env, generate a 32-byte random hex signing key and fill in SECRET_KEY. The sample uses a fresh local SQLite database. For PostgreSQL, configure your own DATABASE_URL and apply the SQL migrations in database in filename order. Payment evidence and product image storage require a local or separately authorized storage instance.
+Use Python 3.11 and Flutter 3.38.9. From backend, create a virtual environment and install requirements.txt. Copy .env.example to .env, generate a 32-byte random hex signing key and fill in SECRET_KEY. The sample uses a fresh local SQLite database. For PostgreSQL, set DATABASE_URL to a new local database. The API creates the tables on first startup. The database directory also contains historical SQL for managed installations and optional storage. Those scripts are not needed for a fresh local database without Supabase. Payment evidence and product image storage require a local or separately authorized storage instance.
+
+To create a local administrator explicitly, run python -m provision USER EMAIL IDENTIFICATION from backend with synthetic profile values and enter the password at the hidden prompt.
 
 Start the backend with python -m uvicorn main:app --host 127.0.0.1 --port 8000. From app, run flutter pub get and flutter run with API_BASE_URL supplied via --dart-define if the client does not share the host loopback. Use the Android emulator's host alias for local debugging.
 
@@ -40,4 +42,4 @@ Jonathan García contributed as a developer and project manager. Individual code
 
 ## Known Limitations
 
-Self-service recovery is unavailable. Role updates take effect in newly issued JWTs, with existing JWTs valid until expiry. External deployment and storage integrations require separate validation and permission. Redistribution and asset rights are pending confirmation.
+Self-service recovery is unavailable. Role and account status are checked against the current database on authenticated requests. External deployment and storage integrations require separate validation and permission. Redistribution and asset rights are pending confirmation.

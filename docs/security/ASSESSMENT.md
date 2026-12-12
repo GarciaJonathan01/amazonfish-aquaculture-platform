@@ -15,6 +15,8 @@ Scope covers the academic main branch and its local portfolio edition. The origi
 | CI-01 | Supply chain and deployment, high | The old workflow could publish to the team's services or invoke its secrets. | .github/workflows/portfolio-ci.yml runs backend and Flutter tests, Python dependency auditing and Gitleaks with SHA-pinned actions, read-only contents permission and no deployments. Team-specific configuration, release scripts and integration settings were removed from the worktree. | Remote execution has not been enabled |
 | DEP-01 | Dependencies, high | Advisory-matched versions were present in the HTTP, image and token stacks. | backend/requirements.txt and app/pubspec.lock record the tested dependency sets. Python changes include FastAPI, bcrypt, PyJWT, python-multipart, Pillow, python-dotenv and AnyIO. | See Security Testing |
 
+| AUTH-05 | Privileged provisioning, high | The historical setup script created an administrator using a fixed password. | backend/provision.py accepts only local database destinations, prompts for a password, hashes it and rejects duplicate profiles. The old script is excluded from the portfolio history. | Implemented locally |
+
 ## Remediation Summary
 
 The team history and credits are retained wherever compatible with removing deployment configuration and sensitive values. The portfolio workflow runs without the original team's infrastructure. No email provider or hosted deployment was configured.
@@ -25,4 +27,4 @@ Run the full backend suite from backend with python -m pytest. From app, use Flu
 
 ## Known Limitations
 
-Self-service recovery needs a proven recovery channel before it can be restored. Design a random, single-use token with a short expiry, persist only its hash and enforce uniform responses and rate limits. Role changes are reflected on token renewal, and existing tokens can retain old role claims until expiry. Hosted storage, Android device behavior and deployment remain outside the local evidence. Redistribution permission must be recorded before publication.
+Self-service recovery needs a proven recovery channel before it can be restored. Design a random, single-use token with a short expiry, persist only its hash and enforce uniform responses and rate limits. The API resolves user and role status from the database after signature validation. Login rate limits and hosted infrastructure controls need further review. Hosted storage, Android device behavior and deployment remain outside the local evidence. Redistribution permission must be recorded before publication.

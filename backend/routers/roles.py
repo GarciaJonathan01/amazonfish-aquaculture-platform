@@ -12,15 +12,16 @@ from typing import List
 from database import get_db
 from models import Rol, UsuarioRol, Usuario
 from schemas import RolCreate, RolUpdate, RolResponse, AsignarRolSchema, UsuarioRolResponse
-from security import get_current_user
+from security import require_role
 
 router = APIRouter()
+admin_only = require_role("administrador")
 
 
 @router.get("/", response_model=List[RolResponse])
 def listar_roles(
     db: Session = Depends(get_db),
-    _: dict = Depends(get_current_user),
+    _: dict = Depends(admin_only),
 ):
     """Lista todos los roles activos del sistema."""
     return db.query(Rol).filter(Rol.estado == True).all()
@@ -30,7 +31,7 @@ def listar_roles(
 def crear_rol(
     datos: RolCreate,
     db: Session = Depends(get_db),
-    _: dict = Depends(get_current_user),
+    _: dict = Depends(admin_only),
 ):
     """Crea un nuevo rol. El nombre debe ser único."""
     if db.query(Rol).filter(Rol.nombre == datos.nombre).first():
@@ -46,7 +47,7 @@ def crear_rol(
 def obtener_rol(
     id_rol: str,
     db: Session = Depends(get_db),
-    _: dict = Depends(get_current_user),
+    _: dict = Depends(admin_only),
 ):
     r = db.query(Rol).filter(Rol.id_rol == id_rol).first()
     if not r:
@@ -59,7 +60,7 @@ def actualizar_rol(
     id_rol: str,
     datos: RolUpdate,
     db: Session = Depends(get_db),
-    _: dict = Depends(get_current_user),
+    _: dict = Depends(admin_only),
 ):
     r = db.query(Rol).filter(Rol.id_rol == id_rol).first()
     if not r:
@@ -75,7 +76,7 @@ def actualizar_rol(
 def eliminar_rol(
     id_rol: str,
     db: Session = Depends(get_db),
-    _: dict = Depends(get_current_user),
+    _: dict = Depends(admin_only),
 ):
     r = db.query(Rol).filter(Rol.id_rol == id_rol).first()
     if not r:
@@ -89,7 +90,7 @@ def asignar_rol(
     datos: AsignarRolSchema,
     response: Response,
     db: Session = Depends(get_db),
-    _: dict = Depends(get_current_user),
+    _: dict = Depends(admin_only),
 ):
     """Asigna un rol a un usuario (relación N:M vía tabla UsuarioRol)."""
     if not db.query(Usuario).filter(Usuario.id_usuario == datos.id_usuario).first():
@@ -137,7 +138,7 @@ def asignar_rol(
 def remover_rol(
     id_usuario_rol: str,
     db: Session = Depends(get_db),
-    _: dict = Depends(get_current_user),
+    _: dict = Depends(admin_only),
 ):
     """Remueve la asignación de un rol a un usuario (eliminación lógica)."""
     a = db.query(UsuarioRol).filter(UsuarioRol.id_usuario_rol == id_usuario_rol).first()

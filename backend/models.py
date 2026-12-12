@@ -22,6 +22,9 @@ class GUID(TypeDecorator):
     impl = String
     cache_ok = True
 
+    def process_bind_param(self, value, dialect):
+        return str(value) if value is not None else None
+
     def load_dialect_impl(self, dialect):
         if dialect.name == 'postgresql':
             return dialect.type_descriptor(PG_UUID(as_uuid=False))
@@ -43,7 +46,7 @@ class Rol(Base):
     """Rol del sistema (administrador, vendedor, socio)."""
     __tablename__ = "roles"
 
-    id_rol = Column(String(36), primary_key=True, default=_uuid)
+    id_rol = Column(GUID, primary_key=True, default=_uuid)
     nombre = Column(String(50), nullable=False, unique=True)
     descripcion = Column(Text)
     estado = Column(Boolean, nullable=False, default=True)
@@ -61,7 +64,7 @@ class Persona(Base):
     """
     __tablename__ = "personas"
 
-    id_persona = Column(String(36), primary_key=True, default=_uuid)
+    id_persona = Column(GUID, primary_key=True, default=_uuid)
     nombres = Column(String(100), nullable=False)
     apellidos = Column(String(100), nullable=False)
     identificacion = Column(String(20), nullable=False, unique=True)
@@ -83,9 +86,9 @@ class Usuario(Base):
     """
     __tablename__ = "usuarios"
 
-    id_usuario = Column(String(36), primary_key=True, default=_uuid)
+    id_usuario = Column(GUID, primary_key=True, default=_uuid)
     id_persona = Column(
-        String(36), ForeignKey("personas.id_persona"), nullable=False, unique=True
+        GUID, ForeignKey("personas.id_persona"), nullable=False, unique=True
     )
     username = Column(String(50), nullable=False, unique=True)
     password_hash = Column(String(255), nullable=False)  # bcrypt hash
@@ -106,11 +109,11 @@ class UsuarioRol(Base):
     """
     __tablename__ = "usuario_rol"
 
-    id_usuario_rol = Column(String(36), primary_key=True, default=_uuid)
+    id_usuario_rol = Column(GUID, primary_key=True, default=_uuid)
     id_usuario = Column(
-        String(36), ForeignKey("usuarios.id_usuario"), nullable=False
+        GUID, ForeignKey("usuarios.id_usuario"), nullable=False
     )
-    id_rol = Column(String(36), ForeignKey("roles.id_rol"), nullable=False)
+    id_rol = Column(GUID, ForeignKey("roles.id_rol"), nullable=False)
     fecha_asignacion = Column(DateTime, default=datetime.utcnow)
     estado = Column(Boolean, nullable=False, default=True)
 
@@ -135,7 +138,7 @@ class Proveedor(Base):
         "polymorphic_identity": "base",
     }
 
-    id_proveedor = Column(String(36), primary_key=True, default=_uuid)
+    id_proveedor = Column(GUID, primary_key=True, default=_uuid)
     razon_social = Column(String(200), nullable=False)
     correo = Column(String(150))
     telefono = Column(String(20))
@@ -153,7 +156,7 @@ class ProveedorPersonaNatural(Proveedor):
     __mapper_args__ = {"polymorphic_identity": "natural"}
 
     id_proveedor = Column(
-        String(36), ForeignKey("proveedores.id_proveedor"), primary_key=True
+        GUID, ForeignKey("proveedores.id_proveedor"), primary_key=True
     )
     nombres = Column(String(100))
     apellidos = Column(String(100))
@@ -166,7 +169,7 @@ class ProveedorPersonaJuridica(Proveedor):
     __mapper_args__ = {"polymorphic_identity": "juridico"}
 
     id_proveedor = Column(
-        String(36), ForeignKey("proveedores.id_proveedor"), primary_key=True
+        GUID, ForeignKey("proveedores.id_proveedor"), primary_key=True
     )
     ruc = Column(String(15))
     nombre_comercial = Column(String(200))
@@ -187,7 +190,7 @@ class ProductoAcuicola(Base):
         "polymorphic_identity": "base",
     }
 
-    id_producto = Column(String(36), primary_key=True, default=_uuid)
+    id_producto = Column(GUID, primary_key=True, default=_uuid)
     # Código legible generado por Factory Method: PROD-BAL-2026-0001
     codigo_producto = Column(String(30), nullable=False, unique=True)
     nombre = Column(String(200), nullable=False)
@@ -199,7 +202,7 @@ class ProductoAcuicola(Base):
     estado = Column(Boolean, nullable=False, default=True)
     tipo_producto = Column(String(20), nullable=False)  # discriminador
     id_proveedor = Column(
-        String(36), ForeignKey("proveedores.id_proveedor"), nullable=True
+        GUID, ForeignKey("proveedores.id_proveedor"), nullable=True
     )
     imagen_url = Column(Text, nullable=True)
     fecha_registro = Column(DateTime, default=datetime.utcnow)
@@ -213,7 +216,7 @@ class Balanceado(ProductoAcuicola):
     __mapper_args__ = {"polymorphic_identity": "balanceado"}
 
     id_producto = Column(
-        String(36), ForeignKey("productos_acuicola.id_producto"), primary_key=True
+        GUID, ForeignKey("productos_acuicola.id_producto"), primary_key=True
     )
     tipo_especie = Column(String(50))  # tilapia | camarón | trucha
     etapa_vida = Column(String(50))    # iniciación | crecimiento | engorde
@@ -225,7 +228,7 @@ class InsumoAcuicola(ProductoAcuicola):
     __mapper_args__ = {"polymorphic_identity": "insumo"}
 
     id_producto = Column(
-        String(36), ForeignKey("productos_acuicola.id_producto"), primary_key=True
+        GUID, ForeignKey("productos_acuicola.id_producto"), primary_key=True
     )
     tipo_insumo = Column(String(50))
     aplicacion = Column(Text)
@@ -237,7 +240,7 @@ class MedicamentoAcuicola(ProductoAcuicola):
     __mapper_args__ = {"polymorphic_identity": "medicamento"}
 
     id_producto = Column(
-        String(36), ForeignKey("productos_acuicola.id_producto"), primary_key=True
+        GUID, ForeignKey("productos_acuicola.id_producto"), primary_key=True
     )
     principio_activo = Column(String(100))
     dosis_recomendada = Column(String(100))
@@ -250,7 +253,7 @@ class EquipoAcuicola(ProductoAcuicola):
     __mapper_args__ = {"polymorphic_identity": "equipo"}
 
     id_producto = Column(
-        String(36), ForeignKey("productos_acuicola.id_producto"), primary_key=True
+        GUID, ForeignKey("productos_acuicola.id_producto"), primary_key=True
     )
     marca = Column(String(50))
     modelo = Column(String(50))
