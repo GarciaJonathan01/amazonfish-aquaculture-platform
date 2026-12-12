@@ -25,6 +25,16 @@ The team history and credits are retained wherever compatible with removing depl
 
 Run the full backend suite from backend with python -m pytest. From app, use Flutter 3.38.9 and run flutter test. The isolated PostgreSQL regression fixture requires a dedicated local database named amazonfish_portfolio_test and role portfolio_test on 127.0.0.1. Set AMAZONFISH_TEST_POSTGRES_URL only for that dedicated database and run python -m pytest tests/test_sql_injection.py. The fixture creates and drops test tables.
 
+### Local results
+
+- Backend and API regressions with SQLite on Python 3.11.9: **268 passed**. Authorization checks include live role revocation and privileged operations. Upload and attachment tests use mock storage.
+- PostgreSQL 18 on IPv4 loopback: **30 passed**, including the existing SQL injection and ownership suite plus JWT, authorization and provisioning cases. PostgreSQL UUID columns and their foreign keys use matching ORM types.
+- Flutter 3.38.9 and Dart 3.10.8: **217 passed**. The lockfile was reconciled with the pinned SDK. No Android hardware or signed package was tested.
+- OSV reported no matches for 46 installed Python packages and 77 Pub lockfile versions. Bandit reported no findings at medium or higher severity and confidence. Ruff's undefined-name check passed.
+- Gitleaks returned no findings for the rewritten candidate history. The audit copy still contains the upstream references. An offline commit map records the original and rewritten SHA identifiers.
+
+Restrict the user and role APIs to the appropriate staff roles. Mutations to people, product inventory and suppliers require administration. A regular customer cannot create an order for another account. Staff operations, customer ownership and file validation are checked server-side.
+
 ## Known Limitations
 
 Self-service recovery needs a proven recovery channel before it can be restored. Design a random, single-use token with a short expiry, persist only its hash and enforce uniform responses and rate limits. The API resolves user and role status from the database after signature validation. Login rate limits and hosted infrastructure controls need further review. Hosted storage, Android device behavior and deployment remain outside the local evidence. Redistribution permission must be recorded before publication.
